@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#14261c">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Porota's Adventure</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+  html,body{margin:0;height:100%;background:#0d1a13;overflow:hidden;font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;color:#fff8e7;touch-action:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .screen{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:12px;text-align:center;
+    background:radial-gradient(ellipse at 50% 40%,rgba(40,80,50,.92),rgba(8,18,12,.97));z-index:10}
+  .screen.on{display:flex}
+  h1{margin:0;font-size:clamp(26px,6vw,46px);color:#ffe9a8;text-shadow:0 0 18px #ffcf4a,0 3px 0 #5a3d12;letter-spacing:1px}
+  .sub{opacity:.85;font-size:clamp(14px,3.2vw,18px);margin-top:-6px}
+  button{font:inherit;font-weight:bold;font-size:clamp(17px,3.8vw,22px);border:0;border-radius:18px;padding:12px 26px;color:#2b1d05;
+    background:linear-gradient(#ffe48a,#f4b73d);box-shadow:0 5px 0 #a8701a,0 8px 18px rgba(0,0,0,.4);min-width:240px;cursor:pointer}
+  button:active{transform:translateY(3px);box-shadow:0 2px 0 #a8701a}
+  button.green{background:linear-gradient(#a9f0b4,#4cc46a);box-shadow:0 5px 0 #23803d,0 8px 18px rgba(0,0,0,.4)}
+  button.blue{background:linear-gradient(#b7e3ff,#5aaef0);box-shadow:0 5px 0 #2c6aa3,0 8px 18px rgba(0,0,0,.4)}
+  button.small{min-width:0;padding:8px 16px;font-size:16px}
+  input{font:inherit;font-size:22px;text-align:center;padding:10px 14px;border-radius:14px;border:3px solid #f4b73d;background:#fff8e7;color:#2b1d05;width:240px}
+  .code{font-size:clamp(48px,12vw,84px);font-weight:bold;letter-spacing:10px;color:#ffe9a8;text-shadow:0 0 20px #ffcf4a}
+  .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;align-items:center}
+  .msg{min-height:22px;color:#ffd0d0}
+  #controls{position:fixed;inset:0;z-index:5;display:none;pointer-events:none}
+  #controls.on{display:block}
+  .btn{position:absolute;pointer-events:auto;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:34px;
+    border:4px solid rgba(255,255,255,.55);background:rgba(255,220,120,.28);box-shadow:0 0 14px rgba(255,220,120,.35)}
+  .btn.pressed{background:rgba(255,220,120,.6)}
+  #bA{width:96px;height:96px;right:calc(28px + env(safe-area-inset-right));bottom:34px}
+  #bB{width:76px;height:76px;right:calc(130px + env(safe-area-inset-right));bottom:22px;font-size:32px;background:rgba(150,220,255,.28)}
+  #bF{width:66px;height:66px;right:calc(40px + env(safe-area-inset-right));bottom:142px;font-size:30px;background:rgba(255,170,200,.3);display:none}
+  #bSwap{width:52px;height:52px;right:calc(14px + env(safe-area-inset-right));top:84px;font-size:22px;display:none}
+  #bS{width:58px;height:58px;right:calc(121px + env(safe-area-inset-right));bottom:112px;font-size:27px;background:rgba(215,185,255,.35);display:none}
+  .btn.cool{opacity:.4}
+  #bB.magic{background:rgba(190,140,255,.6);border-color:#fff3a8;box-shadow:0 0 22px #d9b8ff;animation:magic .7s infinite alternate}
+  @keyframes magic{to{transform:scale(1.12)}}
+  .chars{display:flex;gap:14px}
+  .ch{min-width:0;width:150px;padding:10px;border-radius:18px;background:rgba(255,255,255,.12);box-shadow:none;color:#fff8e7;border:3px solid transparent;font-size:18px}
+  .ch .em{font-size:38px;display:block}
+  .ch.sel{border-color:#ffd65a;background:rgba(255,214,90,.25)}
+  .stkgrid{display:grid;grid-template-columns:repeat(auto-fit,100px);justify-content:center;gap:10px;width:min(680px,95vw)}
+  .stk{background:rgba(255,255,255,.12);border-radius:14px;padding:8px;display:flex;flex-direction:column;align-items:center;border:2px dashed rgba(255,255,255,.3)}
+  .stk span{font-size:40px;line-height:1.1;opacity:.5}
+  .stk small{font-size:12px;opacity:.85}
+  .stk.got{background:#fffaf0;color:#3b2a10;border:3px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.35);transform:rotate(-2deg)}
+  .stk.got span{opacity:1}
+  .stk.new{animation:pop .6s ease-out}
+  @keyframes pop{0%{transform:scale(.2) rotate(-20deg)}70%{transform:scale(1.15)}100%{transform:scale(1) rotate(-2deg)}}
+  .news{display:flex;gap:18px;align-items:center;max-width:680px}
+  .tv{width:170px;height:130px;border-radius:18px;background:#5b3a8c;border:8px solid #2e1d4a;display:flex;align-items:center;justify-content:center;font-size:72px;position:relative;flex:none}
+  .tv:after{content:'EN VIVO';position:absolute;top:4px;left:8px;font-size:11px;background:#e63946;color:#fff;padding:1px 5px;border-radius:4px;font-weight:bold}
+  .bubble{background:#fffaf0;color:#2b1d05;border-radius:18px;padding:14px 18px;font-size:clamp(16px,3.6vw,22px);text-align:left;min-height:80px}
+  .tvmouth{animation:talk .35s infinite alternate}
+  @keyframes talk{from{transform:translateY(0)}to{transform:translateY(-6px) rotate(-3deg)}}
+  #storyArt{width:min(640px,94vw,calc((100vh - 170px)*2.37));aspect-ratio:640/270;border-radius:16px;border:5px solid #fffaf0;box-shadow:0 8px 20px rgba(0,0,0,.4)}
+  #storyText{max-width:680px;min-height:0;padding:10px 18px;text-align:center}
+  #bMenu{width:46px;height:46px;left:50%;transform:translateX(-50%);bottom:8px;font-size:20px;background:rgba(0,0,0,.25);border-width:2px}
+  #bMenu.alto{left:calc(116px + env(safe-area-inset-left));top:6px;bottom:auto;transform:none}
+  #rotate{position:fixed;inset:0;z-index:20;display:none;background:#0d1a13;align-items:center;justify-content:center;flex-direction:column;font-size:22px;text-align:center;padding:20px}
+  @media (orientation:portrait){ body.playing #rotate{display:flex} }
+  .phone{font-size:64px;animation:rot 2s infinite}
+  @keyframes rot{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(90deg)}}
+  #draw{position:fixed;inset:0;z-index:8;display:none;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:6px;background:rgba(8,18,12,.82);touch-action:none}
+  #draw.on{display:flex}
+  #drawMsg{font-weight:bold;font-size:18px;color:#ffe9a8}
+  .river{display:flex;align-items:stretch}
+  .bank{width:44px;background:linear-gradient(#4aa05a,#3b8346);border:3px solid #2d6b3a}
+  .bank:first-child{border-radius:16px 0 0 16px}.bank:last-child{border-radius:0 16px 16px 0}
+  #pad{display:block;touch-action:none;cursor:crosshair}
+  #crayons{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}
+  .crayon{width:36px;height:36px;border-radius:50%;border:3px solid rgba(255,255,255,.45);cursor:pointer}
+  .crayon.sel{border-color:#fff;transform:scale(1.18);box-shadow:0 0 12px #ffe066}
+  #btnDrawOk{opacity:.55}#btnDrawOk.ready{opacity:1}
+  .stk.wide{grid-column:span 2;justify-content:space-between}
+  #sAlbum,#sWin{justify-content:safe center;overflow-y:auto;touch-action:pan-y}
+  #winStickers{zoom:.72}
+  #sWin h1{font-size:clamp(24px,5vw,36px)}
+  #sWin{gap:7px}
+  .hint{font-size:14px;opacity:.75;max-width:520px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="controls">
+  <div class="btn" id="bA">🎨</div>
+  <div class="btn" id="bB">✏️</div>
+  <div class="btn" id="bF">👶</div>
+  <div class="btn" id="bS">📜</div>
+  <div class="btn" id="bSwap">🔄</div>
+  <div class="btn" id="bMenu">⏸</div>
+</div>
+
+<div id="draw">
+  <div id="drawMsg"></div>
+  <div class="river"><div class="bank"></div><canvas id="pad"></canvas><div class="bank"></div></div>
+  <div id="crayons"></div>
+  <div class="row">
+    <button class="blue small" id="btnDrawBack">Volver</button>
+    <button class="blue small" id="btnDrawClear">Borrar</button>
+    <button class="green small" id="btnDrawOk">¡Listo!</button>
+  </div>
+</div>
+
+<div class="screen on" id="sMenu">
+  <h1>Porota's Adventure</h1>
+  <div class="sub">Una aventura para jugar juntas</div>
+  <div class="sub" style="margin-top:4px">¿Quién eres?</div>
+  <div class="chars">
+    <button class="ch" id="chA"><span class="em">✏️</span>Angela</button>
+    <button class="ch" id="chG"><span class="em">🍪</span>Gabriela</button>
+  </div>
+  <div class="row">
+    <button id="btnHost">🌳 Crear partida</button>
+    <button class="green" id="btnJoin">🤝 Unirme</button>
+  </div>
+  <div class="row">
+    <button class="blue small" id="btnSolo">Jugar en un solo teléfono</button>
+    <button class="blue small" id="btnAlbum">⭐ Álbum de stickers</button>
+  </div>
+</div>
+
+<div class="screen" id="sStory">
+  <canvas id="storyArt"></canvas>
+  <div class="bubble" id="storyText"></div>
+  <div class="row" id="storyBtns">
+    <button class="blue small" id="btnStorySkip">Saltar</button>
+    <button class="green small" id="btnStoryNext">Siguiente ▶</button>
+  </div>
+  <div class="sub" id="storyWait"></div>
+</div>
+
+<div class="screen" id="sNews">
+  <div class="news">
+    <div class="tv"><span class="tvmouth" id="newsFace">🦜</span></div>
+    <div class="bubble"><b id="newsTitle">Noticias del Bosque</b><br><span id="newsText"></span></div>
+  </div>
+  <div class="row">
+    <button class="blue small" id="btnNewsNext">Siguiente ▶</button>
+    <button id="btnNewsGo">¡Vamos!</button>
+  </div>
+  <div class="sub" id="newsWait">Esperando que la otra jugadora toque ¡Vamos!…</div>
+  <div class="sub" id="newsWho"></div>
+</div>
+
+<div class="screen" id="sAlbum">
+  <h1>⭐ Álbum de stickers</h1>
+  <div class="sub" id="albumCount"></div>
+  <div class="stkgrid" id="albumGrid"></div>
+  <button class="blue small" id="btnAlbumBack">Volver</button>
+</div>
+
+<div class="screen" id="sHost">
+  <div class="sub">Dile este código a tu compañera:</div>
+  <div class="code" id="hostCode">····</div>
+  <div class="sub" id="hostStatus">Esperando a tu compañera…</div>
+  <div class="sub" id="hostWho"></div>
+  <button class="small blue" id="btnHostBack">Volver</button>
+</div>
+
+<div class="screen" id="sJoin">
+  <div class="sub">Escribe el código que ves en el otro teléfono</div>
+  <input id="joinCode" maxlength="4" placeholder="ABCD" autocapitalize="characters" style="letter-spacing:8px;font-size:34px">
+  <div class="row"><button class="green" id="btnJoinGo">Entrar</button></div>
+  <div class="msg" id="joinMsg"></div>
+  <button class="small blue" id="btnJoinBack">Volver</button>
+</div>
+
+<div class="screen" id="sPause">
+  <h1>Pausa</h1>
+  <div class="sub" id="pauseWho"></div>
+  <button id="btnResume">Seguir jugando</button>
+  <button class="green small" id="btnRestart">Empezar el nivel de nuevo</button>
+  <button class="blue small" id="btnSound">🔊 Sonido: sí</button>
+  <button class="blue small" id="btnQuit">Salir al menú</button>
+  <div class="hint">Mueve con el dedo en la mitad izquierda. El botón grande ataca: 🎨 Angela lanza pintura de lejos y deja pegados a los bichos; 🥄 Gabriela pega fuerte de cerca. Junto a un hongo cambia a ✋ para levantarlo y lanzarlo. ✏️ Angela dibuja puentes con el dedo, mirando al agua. 🍪 Gabriela lanza alfajores. 🪄 remueve los montículos de tierra, si llevas el pergamino. 📜 le pasa el pergamino a tu compañera, si está al lado. 👶 quien lleva a la Fran lanza pañales, o se la pasa a su compañera si está al lado. Para despertar a tu compañera, quédate a su lado.</div>
+</div>
+
+<div class="screen" id="sWin">
+  <h1 id="winTitle">¡Lo lograron!</h1>
+  <div class="sub" id="winSub">Recuperaron la luz del bosque</div>
+  <div class="sub">¡Ganaron estos stickers para el álbum!</div>
+  <div class="stkgrid" id="winStickers"></div>
+  <div class="sub" id="winReto"></div>
+  <div class="row">
+    <button id="btnAgain">Jugar otra vez</button>
+    <button class="blue small" id="btnWinQuit">Salir al menú</button>
+  </div>
+</div>
+
+<div class="screen" id="sLost">
+  <h1>Ups…</h1>
+  <div class="sub" id="lostMsg">Se perdió la conexión</div>
+  <button id="btnLostBack">Volver al menú</button>
+</div>
+
+<div id="rotate"><div class="phone">📱</div><p>Gira el teléfono para jugar</p></div>
+
+<script src="peerjs.min.js"></script>
+<script src="sim.js"></script>
+<script src="fx.js"></script>
+<script src="historia.js"></script>
+<script src="personajes.js"></script>
+<script src="memorice.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
