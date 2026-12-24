@@ -12,8 +12,10 @@ Está hecho con HTML y JavaScript, sin pasos de compilación: basta abrir `index
 | `sim.js` | Reglas, mapa y acertijos |
 | `game.js` | Pantalla, controles, sonido y conexión |
 | `memorice.js` | El claro del memorice |
+| `portada.js` | La portada y el menú |
 | `fx.js` | Luces y efectos |
 | `historia.js` | Cuento, noticiero y textos |
 | `personajes.js` | Dibujo de los personajes |
 
 La conexión entre teléfonos usa [PeerJS](https://peerjs.com) (licencia MIT).
+La letra es [Fredoka](https://github.com/hafontia/Fredoka-One) (licencia SIL OFL, en `FREDOKA-LICENSE.txt`).

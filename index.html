@@ -9,6 +9,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <style>
+  @font-face{font-family:Fredoka;font-weight:700;src:url(fredoka-700.woff2) format("woff2");font-display:swap}
+  @font-face{font-family:Fredoka;font-weight:600;src:url(fredoka-600.woff2) format("woff2");font-display:swap}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
   html,body{margin:0;height:100%;background:#0d1a13;overflow:hidden;font-family:"Trebuchet MS","Segoe UI",system-ui,sans-serif;color:#fff8e7;touch-action:none}
   #c{position:fixed;inset:0;width:100%;height:100%;display:block}
@@ -40,10 +42,29 @@
   .btn.cool{opacity:.4}
   #bB.magic{background:rgba(190,140,255,.6);border-color:#fff3a8;box-shadow:0 0 22px #d9b8ff;animation:magic .7s infinite alternate}
   @keyframes magic{to{transform:scale(1.12)}}
-  .chars{display:flex;gap:14px}
-  .ch{min-width:0;width:150px;padding:10px;border-radius:18px;background:rgba(255,255,255,.12);box-shadow:none;color:#fff8e7;border:3px solid transparent;font-size:18px}
-  .ch .em{font-size:38px;display:block}
-  .ch.sel{border-color:#ffd65a;background:rgba(255,214,90,.25)}
+  h1,button,.sub,.code,.quien{font-family:Fredoka,"Trebuchet MS","Segoe UI",system-ui,sans-serif}
+  /* portada: el bosque, el título y las aventureras se dibujan detrás, en portada.js */
+  #sMenu{background:none;flex-direction:row;gap:0;padding:max(8px,env(safe-area-inset-top)) calc(20px + env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left))}
+  #sHost,#sJoin{background:rgba(24,16,58,.72)}
+  #mEscena{flex:1;height:100%;min-width:0;display:flex;flex-direction:column;align-items:center}
+  #mTitulo{width:100%;height:36%;flex:none;font-size:0}
+  .chars{display:flex;flex:1;min-height:0;width:100%;justify-content:center;gap:2%}
+  .ch,.ch:active{min-width:0;width:min(36%,300px);height:100%;padding:0;border-radius:24px;background:none;box-shadow:none;transform:none;display:flex;align-items:flex-end;justify-content:center}
+  .ch span{height:16%;min-height:26px;padding:0 16px;border-radius:99px;display:flex;align-items:center;font-size:clamp(15px,4.6vmin,26px);background:rgba(42,27,84,.78);color:#fff;border:2px solid rgba(255,255,255,.45)}
+  .ch.sel span{background:#ffd65a;color:#3a2100;border-color:#fff}
+  .ch.sel span:before{content:'✓';margin-right:6px}
+  #mBotones{width:clamp(236px,34vw,360px);flex:none;display:flex;flex-direction:column;gap:clamp(9px,3.2vmin,18px)}
+  #mBotones .quien{font-weight:600;font-size:clamp(15px,4.4vmin,24px);color:#fff;text-shadow:0 2px 0 #33205e,0 0 10px #33205e}
+  #mBotones button{min-width:0;width:100%;display:flex;align-items:center;justify-content:center;gap:10px;border:3px solid rgba(255,255,255,.75);font-weight:700;font-size:clamp(20px,6vmin,32px);padding:clamp(8px,2.6vmin,18px) 10px}
+  #mBotones .ico{width:1.5em;height:1.5em;flex:none}
+  #mBotones .row{flex-wrap:nowrap;gap:10px}
+  #mBotones button.crema{flex:1;flex-direction:column;gap:3px;font-weight:600;font-size:clamp(13px,3.7vmin,20px);line-height:1.1;padding:8px 4px;background:linear-gradient(#fffaf0,#ffe6c2);box-shadow:0 5px 0 #b98a5c,0 8px 18px rgba(0,0,0,.35)}
+  #mBotones .crema .ico{width:2em;height:2em}
+  @media (orientation:portrait){
+    #sMenu{flex-direction:column;padding:14px 18px 20px}
+    #mEscena{width:100%} #mTitulo{height:34%} .ch,.ch:active{width:46%}
+    #mBotones{width:min(100%,420px)}
+  }
   .stkgrid{display:grid;grid-template-columns:repeat(auto-fit,100px);justify-content:center;gap:10px;width:min(680px,95vw)}
   .stk{background:rgba(255,255,255,.12);border-radius:14px;padding:8px;display:flex;flex-direction:column;align-items:center;border:2px dashed rgba(255,255,255,.3)}
   .stk span{font-size:40px;line-height:1.1;opacity:.5}
@@ -78,11 +99,11 @@
   .crayon.sel{border-color:#fff;transform:scale(1.18);box-shadow:0 0 12px #ffe066}
   #btnDrawOk{opacity:.55}#btnDrawOk.ready{opacity:1}
   .stk.wide{grid-column:span 2;justify-content:space-between}
-  #sAlbum,#sWin{justify-content:safe center;overflow-y:auto;touch-action:pan-y}
+  #sAlbum,#sWin,#sPause{justify-content:safe center;overflow-y:auto;touch-action:pan-y}
   #winStickers{zoom:.72}
   #sWin h1{font-size:clamp(24px,5vw,36px)}
   #sWin{gap:7px}
-  .hint{font-size:14px;opacity:.75;max-width:520px}
+  .hint{font-size:14px;opacity:.75;max-width:680px}
 </style>
 </head>
 <body>
@@ -109,20 +130,21 @@
 </div>
 
 <div class="screen on" id="sMenu">
-  <h1>Porota's Adventure</h1>
-  <div class="sub">Una aventura para jugar juntas</div>
-  <div class="sub" style="margin-top:4px">¿Quién eres?</div>
-  <div class="chars">
-    <button class="ch" id="chA"><span class="em">✏️</span>Angela</button>
-    <button class="ch" id="chG"><span class="em">🍪</span>Gabriela</button>
+  <div id="mEscena">
+    <h1 id="mTitulo">Porota's Adventure</h1>
+    <div class="chars">
+      <button class="ch" id="chA" aria-label="Soy Angela"><span>Angela</span></button>
+      <button class="ch" id="chG" aria-label="Soy Gabriela"><span>Gabriela</span></button>
+    </div>
   </div>
-  <div class="row">
-    <button id="btnHost">🌳 Crear partida</button>
-    <button class="green" id="btnJoin">🤝 Unirme</button>
-  </div>
-  <div class="row">
-    <button class="blue small" id="btnSolo">Jugar en un solo teléfono</button>
-    <button class="blue small" id="btnAlbum">⭐ Álbum de stickers</button>
+  <div id="mBotones">
+    <div class="quien">Toca quién eres y…</div>
+    <button id="btnHost">Crear partida</button>
+    <button class="green" id="btnJoin">Unirme</button>
+    <div class="row">
+      <button class="crema" id="btnSolo">Un solo teléfono</button>
+      <button class="crema" id="btnAlbum">Mis stickers</button>
+    </div>
   </div>
 </div>
 
@@ -176,9 +198,11 @@
   <h1>Pausa</h1>
   <div class="sub" id="pauseWho"></div>
   <button id="btnResume">Seguir jugando</button>
+  <div class="row">
   <button class="green small" id="btnRestart">Empezar el nivel de nuevo</button>
   <button class="blue small" id="btnSound">🔊 Sonido: sí</button>
   <button class="blue small" id="btnQuit">Salir al menú</button>
+  </div>
   <div class="hint">Mueve con el dedo en la mitad izquierda. El botón grande ataca: 🎨 Angela lanza pintura de lejos y deja pegados a los bichos; 🥄 Gabriela pega fuerte de cerca. Junto a un hongo cambia a ✋ para levantarlo y lanzarlo. ✏️ Angela dibuja puentes con el dedo, mirando al agua. 🍪 Gabriela lanza alfajores. 🪄 remueve los montículos de tierra, si llevas el pergamino. 📜 le pasa el pergamino a tu compañera, si está al lado. 👶 quien lleva a la Fran lanza pañales, o se la pasa a su compañera si está al lado. Para despertar a tu compañera, quédate a su lado.</div>
 </div>
 
@@ -209,5 +233,6 @@
 <script src="personajes.js"></script>
 <script src="memorice.js"></script>
 <script src="game.js"></script>
+<script src="portada.js"></script>
 </body>
 </html>

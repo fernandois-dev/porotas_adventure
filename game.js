@@ -341,9 +341,12 @@ function paintChar() {
   $('chA').classList.toggle('sel', myChar === 0);
   $('chG').classList.toggle('sel', myChar === 1);
 }
-$('chA').onclick = () => { myChar = 0; localStorage.setItem('porota-char', '0'); paintChar(); };
-$('chG').onclick = () => { myChar = 1; localStorage.setItem('porota-char', '1'); paintChar(); };
-$('chA').firstChild.replaceChildren(retrato('angela', 48)); $('chG').firstChild.replaceChildren(retrato('gabriela', 48));
+function chooseChar(i) {
+  audioInit(); myChar = i; salto[i] = 0; SFX.swap();
+  localStorage.setItem('porota-char', String(i)); paintChar();
+}
+$('chA').onclick = () => chooseChar(0);
+$('chG').onclick = () => chooseChar(1);
 paintChar();
 
 function startPlaying() {
@@ -1516,11 +1519,12 @@ function frame(now) {
   music(dt);
   frameCuento(dt);
   if (running) { render(dt); updateButtons(); }
+  else if (portadaOn()) framePortada(dt);
   else { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#0d1a13'; ctx.fillRect(0, 0, VW, VH); }
   requestAnimationFrame(frame);
 }
 resize();
-requestAnimationFrame(frame);
+window.addEventListener('DOMContentLoaded', () => requestAnimationFrame(frame)); // portada.js se carga después
 
 // para poder instalarla y jugar sin conexión en modo un teléfono
 if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
