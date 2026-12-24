@@ -4,7 +4,7 @@
 // Unidades: 1 = una casilla. El (0,0) de cada figura es la posición de la jugadora.
 
 const PJ = [
-  { skin: '#c48a5e', sombra: '#a8714a', hair: '#1f1820', brillo: '#51465c', boca: '#7a3b2e', k: 0.95 }, // Angela
+  { skin: '#deac82', sombra: '#c48d65', hair: '#1f1820', brillo: '#51465c', boca: '#8f4236', k: 0.95 }, // Angela
   { skin: '#eec09a', sombra: '#d69f78', hair: '#1c151b', brillo: '#54465a', boca: '#a03a45', k: 1.08 }, // Gabriela
   { skin: '#f2c9a4', sombra: '#d9a67c', hair: '#8f4522', brillo: '#c97a4c', boca: '#a04a3a', k: 0.95 }, // la amiga (solo en el cuento)
 ];

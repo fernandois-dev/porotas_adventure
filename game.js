@@ -29,7 +29,7 @@ let paused = false;
 let soundOn = localStorage.getItem('bosque-sound') !== '0';
 
 const PCOL = [
-  { dress: '#f2b632', dark: '#c98a12', hair: '#2a1a10', skin: '#c48a5e', name: '#ffe39a' }, // Angela
+  { dress: '#f2b632', dark: '#c98a12', hair: '#2a1a10', skin: '#deac82', name: '#ffe39a' }, // Angela
   { dress: '#d9485f', dark: '#a12f44', hair: '#3a2416', skin: '#eec09a', name: '#ffc4cf' }, // Gabriela
 ];
 
