@@ -1,5 +1,5 @@
-const CACHE = 'porota-v13';
-const FILES = ['./', 'index.html', 'game.js', 'fx.js', 'historia.js', 'personajes.js', 'memorice.js', 'portada.js', 'fredoka-600.woff2', 'fredoka-700.woff2', 'sim.js', 'peerjs.min.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'porota-v14';
+const FILES = ['./', 'index.html', 'game.js', 'red.js', 'fx.js', 'historia.js', 'personajes.js', 'memorice.js', 'portada.js', 'fredoka-600.woff2', 'fredoka-700.woff2', 'sim.js', 'peerjs.min.js', 'manifest.json', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))); self.clients.claim(); });
 // Primero la red (para recibir arreglos al tiro); si no hay internet, lo guardado.

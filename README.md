@@ -11,11 +11,12 @@ Está hecho con HTML y JavaScript, sin pasos de compilación: basta abrir `index
 | --- | --- |
 | `sim.js` | Reglas, mapa y acertijos |
 | `game.js` | Pantalla, controles, sonido y conexión |
+| `red.js` | Segundo camino entre teléfonos |
 | `memorice.js` | El claro del memorice |
 | `portada.js` | La portada y el menú |
 | `fx.js` | Luces y efectos |
 | `historia.js` | Cuento, noticiero y textos |
 | `personajes.js` | Dibujo de los personajes |
 
-La conexión entre teléfonos usa [PeerJS](https://peerjs.com) (licencia MIT).
+Los teléfonos se conectan directo con [PeerJS](https://peerjs.com) (licencia MIT). Si la red no lo permite, los mensajes pasan cifrados por un servidor público de MQTT.
 La letra es [Fredoka](https://github.com/hafontia/Fredoka-One) (licencia SIL OFL, en `FREDOKA-LICENSE.txt`).

@@ -328,10 +328,12 @@ async function goFull() {
     if (!document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({ navigationUI: 'hide' });
     if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape').catch(() => {});
   } catch (e) {}
-  try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  stayAwake();
 }
+async function stayAwake() { try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {} }
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && running) goFull();
+  if (document.visibilityState !== 'visible') return;
+  if (running) goFull(); else if ($('sHost').classList.contains('on')) stayAwake();
 });
 
 // ---------- flujo del juego ----------
@@ -459,24 +461,37 @@ $('btnHost').onclick = () => {
   mode = 'host'; me = myChar;
   show('sHost'); $('hostCode').textContent = '····'; $('hostStatus').textContent = 'Preparando…';
   $('hostWho').textContent = 'Tú eres ' + Sim.CHARS[me] + '. La otra persona será ' + Sim.CHARS[1 - me] + '.';
-  openHost(0);
+  stayAwake(); openHost(0);
 };
+let relay = null; // segundo camino, en red.js
+function closeNet() { // la conexión vieja deja de avisar antes de cerrarse
+  const c = conn, p = peer, q = relay; conn = peer = relay = null;
+  try { if (c) c.close(); } catch (e) {}
+  try { if (p) p.destroy(); } catch (e) {}
+  if (q) q.cerrar();
+}
 function openHost(tries) {
-  if (peer) { try { peer.destroy(); } catch (e) {} }
-  const code = randCode();
-  peer = new Peer(PEER_PREFIX + code, PEER_OPTS);
-  peer.on('open', () => { $('hostCode').textContent = code; $('hostStatus').textContent = 'Esperando a tu compañera…'; });
-  peer.on('error', err => {
-    if (err.type === 'unavailable-id' && tries < 5) return openHost(tries + 1);
-    $('hostStatus').textContent = 'No pude conectarme a internet (' + err.type + '). Revisa el wifi e intenta de nuevo.';
-  });
-  peer.on('connection', c => {
-    if (conn && conn.open) { c.close(); return; }
+  closeNet();
+  const code = randCode(), p = peer = new Peer(PEER_PREFIX + code, PEER_OPTS);
+  const ready = () => { if (peer === p && !conn) { $('hostCode').textContent = code; $('hostStatus').textContent = 'Esperando a tu compañera…'; } };
+  const accept = c => { // por cualquiera de los dos caminos
+    if (peer !== p || (conn && conn.open)) { c.close(); return false; }
     conn = c;
-    c.on('data', d => onHostData(d));
-    c.on('close', () => lostConnection());
-    c.on('error', () => lostConnection());
+    c.on('data', d => { if (c === conn) onHostData(d); });
+    c.on('close', () => { if (c === conn) lostConnection(); });
+    c.on('error', () => { if (c === conn) lostConnection(); });
+    if (!c.relevo && relay) relay.cerrar();
+    return true;
+  };
+  p.on('open', ready);
+  p.on('error', err => {
+    if (peer !== p || conn) return;
+    if (err.type === 'unavailable-id' && tries < 5) return openHost(tries + 1);
+    if (!(relay && relay.listo)) $('hostStatus').textContent = 'No pude conectarme a internet (' + err.type + '). Revisa el wifi e intenta de nuevo.';
   });
+  p.on('disconnected', () => setTimeout(() => { if (peer === p && !conn && !p.destroyed && p.disconnected) p.reconnect(); }, 2500)); // por ejemplo, si salió a mandar el código
+  p.on('connection', c => { c.on('open', () => accept(c)); });
+  relay = Relevo.esperar(code, ready, c => { if (accept(c)) onHostData({ t: 'hello' }); });
 }
 function onHostData(d) {
   if (d.t === 'hello') {
@@ -499,20 +514,42 @@ $('btnJoinGo').onclick = () => {
   if (code.length !== 4) { $('joinMsg').textContent = 'El código tiene 4 letras'; return; }
   audioInit();
   mode = 'guest';
-  $('joinMsg').textContent = 'Conectando…';
-  if (peer) { try { peer.destroy(); } catch (e) {} }
-  peer = new Peer(PEER_OPTS);
-  peer.on('open', () => {
-    conn = peer.connect(PEER_PREFIX + code, { reliable: true });
-    conn.on('open', () => { conn.send({ t: 'hello' }); $('joinMsg').textContent = '¡Conectadas!'; });
-    conn.on('data', d => onGuestData(d));
-    conn.on('close', () => lostConnection());
-    conn.on('error', () => lostConnection());
-  });
-  peer.on('error', err => {
-    $('joinMsg').textContent = err.type === 'peer-unavailable' ? 'No encontré esa partida. Revisa el código.' : 'Problema de conexión (' + err.type + ')';
-  });
+  joinGame(code);
 };
+// Se prueba el camino directo y, a la vez, se pregunta por el segundo. Si el directo no resulta pronto, se usa el otro.
+const DIRECT_WAIT = 6000, JOIN_LIMIT = 25000;
+let joining = ''; // código que se está intentando: tocar Entrar dos veces no empieza de nuevo
+function joinGame(code) {
+  if (peer && joining === code) return;
+  closeNet(); joining = code;
+  const p = peer = new Peer(PEER_OPTS), t0 = Date.now(), msg = m => { $('joinMsg').textContent = m; };
+  let found = null, missing = false, failed = false, done = false;
+  const alive = () => peer === p && !done;
+  const use = c => {
+    done = true; clearInterval(timer); conn = c;
+    c.on('data', d => { if (c === conn) onGuestData(d); });
+    c.on('close', () => { if (c === conn) lostConnection(); });
+    c.on('error', () => { if (c === conn) lostConnection(); });
+    msg('¡Conectadas!'); c.send({ t: 'hello' });
+    if (c.relevo) p.destroy(); else relay.cerrar(); // el otro camino ya no hace falta
+  };
+  const stop = m => { done = true; clearInterval(timer); closeNet(); mode = 'menu'; msg(m); };
+  msg('Buscando la partida…');
+  p.on('open', () => {
+    if (!alive()) return;
+    const c = p.connect(PEER_PREFIX + code, { reliable: true });
+    c.on('open', () => { if (alive()) use(c); else if (c !== conn) c.close(); });
+  });
+  p.on('error', err => { if (err.type === 'peer-unavailable') missing = true; else failed = true; });
+  relay = Relevo.buscar(code, c => { if (alive()) { found = c; msg('¡La encontré! Conectando…'); } });
+  const timer = setInterval(() => {
+    if (peer !== p) { clearInterval(timer); return; }
+    const t = Date.now() - t0;
+    if (found && (missing || failed || t > DIRECT_WAIT)) use(found);
+    else if (missing && t > 7000) stop('No encontré esa partida. Revisa el código.');
+    else if (t > JOIN_LIMIT) stop('No logré conectar los teléfonos. Pónganlos en el mismo wifi, o que uno comparta su internet con el otro, y prueben de nuevo.');
+  }, 250);
+}
 $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJoinGo').onclick(); });
 
 function onGuestData(d) {
@@ -531,8 +568,7 @@ function lostConnection() {
   stopPlaying(); closeCuento();
   $('lostMsg').textContent = 'Se perdió la conexión con el otro teléfono';
   show('sLost');
-  try { if (peer) peer.destroy(); } catch (e) {}
-  peer = null; conn = null; mode = 'menu';
+  closeNet(); mode = 'menu';
 }
 
 function restartLevel() {
@@ -562,8 +598,7 @@ updSoundBtn();
 $('btnSound').onclick = () => { soundOn = !soundOn; localStorage.setItem('bosque-sound', soundOn ? '1' : '0'); if (master) master.gain.value = soundOn ? 0.5 : 0; updSoundBtn(); };
 function quitToMenu() {
   stopPlaying(); paused = false;
-  try { if (conn) conn.close(); if (peer) peer.destroy(); } catch (e) {}
-  conn = null; peer = null; sim = null; S = null; mode = 'menu';
+  closeNet(); sim = null; S = null; mode = 'menu';
   show('sMenu');
 }
 $('btnQuit').onclick = quitToMenu;
@@ -1505,14 +1540,14 @@ function frame(now) {
       }
     }
     S = Sim.snapshot(sim);
-    if (mode === 'host' && conn && conn.open && now - lastSend > 50) {
+    if (mode === 'host' && conn && conn.open && now - lastSend > (conn.relevo ? 85 : 50)) {
       lastSend = now;
       conn.send({ t: 's', s: S, ev: netEvents });
       netEvents = [];
     }
   } else acc = 0;
   if (mode === 'solo' && sim) me = sim.active;
-  if (running && mode === 'guest' && conn && conn.open && now - lastGuestSend > 40) {
+  if (running && mode === 'guest' && conn && conn.open && now - lastGuestSend > (conn.relevo ? 85 : 40)) {
     lastGuestSend = now;
     conn.send({ t: 'in', x: Math.round(input.x * 100) / 100, y: Math.round(input.y * 100) / 100, a: input.a, b: input.b, f: input.f, s: input.s });
   }
