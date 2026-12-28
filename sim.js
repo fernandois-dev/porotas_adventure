@@ -97,6 +97,7 @@ const LEVELS = [
 const LOOT_STICKER = { lapiz: 12, diente: 13, calcetin: 14, alfajor: 15 };
 const ALL_LOOT = 16;
 const DETECTIVE = 17; // sticker por encontrar todas las pistas
+const MEMORICE = 18; // sticker por resolver el memorice
 const DIG_RANGE = 1.15; // qué tan cerca del montículo hay que estar
 const DIG_TIME = 0.8;
 
@@ -1098,7 +1099,7 @@ function update(st, inputs, dt) {
   if (st.portal && st.collected >= st.total) {
     const inP = p => !p.down && Math.hypot(p.x - st.portal.x - 0.5, p.y - st.portal.y - 0.5) < 0.8;
     const ok = st.solo ? inP(st.players[st.active]) : st.players.every(inP);
-    if (ok) { st.won = true; ev(st, { k: 'win', m: st.L.winMsg, lv: st.lv, retos: [st.stats.naps === 0 && 9, st.stats.mush >= 3 && 10, st.stats.diaper >= 2 && 11, st.pistas.every(q => q.found) && DETECTIVE].filter(Boolean).concat(lootStickers(st)) }); }
+    if (ok) { st.won = true; ev(st, { k: 'win', m: st.L.winMsg, lv: st.lv, retos: [st.stats.naps === 0 && 9, st.stats.mush >= 3 && 10, st.stats.diaper >= 2 && 11, st.pistas.every(q => q.found) && DETECTIVE, st.memo && st.memo.done && MEMORICE].filter(Boolean).concat(lootStickers(st)) }); }
     else if (!st.solo && st.players.some(inP) && !st.portalHint) { st.portalHint = 1; ev(st, { k: 'toast', m: 'Esperen a su compañera en las huellas' }); }
   }
   if (st.players.every(p => p.down)) st.resetT += dt;

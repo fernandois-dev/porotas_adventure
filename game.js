@@ -642,11 +642,14 @@ const STICKERS = [
   { n: 'Alfajor prehistórico', reto: 'Desentierren un dulce muy, muy viejo', art: () => drawLoot('alfajor', 50, 50, 38) },
   { n: 'Cazatesoros', reto: 'Desentierren los 5 tesoros', art: () => { T = 100; drawMound(50, 62, 0, 0); drawWand(0, 62, 40, 30, 0.5); drawWand(1, 34, 40, 30, -0.5); } },
   { n: 'Detective del bosque', reto: 'Encuentren las 4 pistas del bosque', art: () => { T = 120; foot(44, 52, true); ctx.globalAlpha = 0.55; ctx.save(); ctx.translate(44, 42); lupa(27); ctx.restore(); ctx.globalAlpha = 1; T = 95; foot(44, 50, true); } },
+  { n: 'El primo lejano', reto: 'Resuelvan el memorice de las hojas', img: 'sticker-conejo.webp' }, // foto de una figura de plasticina
 ];
-const ALBUM_ORDER = [0, 1, 2, 9, 10, 11, 12, 13, 14, 15, 16, 17, 3, 4, 5, 6, 7, 8];
+const ALBUM_ORDER = [0, 1, 2, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 3, 4, 5, 6, 7, 8];
 // dibuja un sticker con las mismas funciones del juego
 function stickerArt(i) {
-  const s = STICKERS[i], c = document.createElement('canvas');
+  const s = STICKERS[i];
+  if (s.img) { const m = new Image(); m.src = s.img; m.alt = ''; return m; }
+  const c = document.createElement('canvas');
   c.width = c.height = 200; c.style.cssText = 'width:64px;height:64px';
   const oc = ctx, oT = T, g = c.getContext('2d');
   g.scale(2, 2);
@@ -656,7 +659,7 @@ function stickerArt(i) {
 }
 function stickerCard(i, got, isNew) {
   const s = STICKERS[i], d = document.createElement('div'), t = document.createElement('small');
-  d.className = 'stk' + (got ? ' got' : '') + (isNew ? ' new' : '');
+  d.className = 'stk' + (got ? ' got' : '') + (got && s.img ? ' alto' : '') + (isNew ? ' new' : '');
   if (got) d.appendChild(stickerArt(i)); else { const q = document.createElement('span'); q.textContent = '?'; d.appendChild(q); }
   t.textContent = got ? s.n : s.reto ? 'Reto: ' + s.reto : s.soon ? 'Próximamente' : '???';
   d.appendChild(t);
@@ -694,7 +697,7 @@ function showWin(m, ids) {
   $('winSub').textContent = m || '';
   const nuevos = award(ids);
   $('winStickers').replaceChildren(...drawings.map(d => drawingCard(d, true)), ...ids.map(i => stickerCard(i, true, nuevos.includes(i))));
-  const falta = [9, 10, 11, 12, 13, 14, 15, 16, 17].find(i => !getAlbum().includes(i));
+  const falta = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18].find(i => !getAlbum().includes(i));
   $('winReto').textContent = falta ? 'Reto para la próxima: ' + STICKERS[falta].reto.toLowerCase() : '¡Tienen todos los stickers de este nivel!';
   $('btnAgain').style.display = mode === 'guest' ? 'none' : '';
   SFX.win();
