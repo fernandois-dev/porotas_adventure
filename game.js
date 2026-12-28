@@ -25,6 +25,8 @@ let peer = null, conn = null;
 let guestInput = { x: 0, y: 0, a: 0, b: 0, f: 0, s: 0 };
 let guestAt = 0; // cuándo llegó guestInput
 let netEvents = [];
+let directo = null; // búsqueda del camino directo cuando se entró por el segundo
+let rapido = null, rapidoOk = false, lastFull = 0; // canal rápido (red.js), y si el otro teléfono también lo tiene
 let lastSend = 0;
 let paused = false;
 let soundOn = localStorage.getItem('bosque-sound') !== '0';
@@ -466,7 +468,7 @@ $('btnHost').onclick = () => {
 };
 let relay = null; // segundo camino, en red.js
 function closeNet() { // la conexión vieja deja de avisar antes de cerrarse
-  const c = conn, p = peer, q = relay; conn = peer = relay = null;
+  const c = conn, p = peer, q = relay; conn = peer = relay = rapido = directo = null; rapidoOk = false;
   try { if (c) c.close(); } catch (e) {}
   try { if (p) p.destroy(); } catch (e) {}
   if (q) q.cerrar();
@@ -477,7 +479,8 @@ function openHost(tries) {
   const ready = () => { if (peer === p && !conn) { $('hostCode').textContent = code; $('hostStatus').textContent = 'Esperando a tu compañera…'; } };
   const accept = c => { // por cualquiera de los dos caminos
     if (peer !== p || (conn && conn.open)) { c.close(); return false; }
-    conn = c;
+    conn = c; guestInput = { x: 0, y: 0, a: 0, b: 0, f: 0, s: 0 };
+    rapido = c.relevo ? null : canalRapido(c, d => { if (c === conn) onHostData(d); });
     c.on('data', d => { if (c === conn) onHostData(d); });
     c.on('close', () => { if (c === conn) lostConnection(); });
     c.on('error', () => { if (c === conn) lostConnection(); });
@@ -492,13 +495,20 @@ function openHost(tries) {
   });
   p.on('disconnected', () => setTimeout(() => { if (peer === p && !conn && !p.destroyed && p.disconnected) p.reconnect(); }, 2500)); // por ejemplo, si salió a mandar el código
   p.on('connection', c => { c.on('open', () => accept(c)); });
-  relay = Relevo.esperar(code, ready, c => { if (accept(c)) onHostData({ t: 'hello' }); });
+  relay = Relevo.esperar(code, ready, (c, m) => { if (accept(c)) onHostData(m); });
+}
+const porInternet = () => !!conn && !!conn.relevo && !conn.directo;
+function buscarWifi(inicia, f) { // solo si el otro teléfono también sabe hacerlo
+  if (!conn.relevo || !rapidoOk || !window.RTCPeerConnection) return;
+  const c = conn; directo = buscarDirecto(c, inicia, d => { if (c === conn) f(d); }); rapido = directo.rapido;
 }
 function onHostData(d) {
+  if (d.t === 'rtc') { if (directo) directo.recibir(d); return; }
   if (d.t === 'hello') {
-    conn.send({ t: 'news', you: 1 - me });
+    rapidoOk = !!d.r; buscarWifi(false, onHostData); conn.send({ t: 'news', you: 1 - me, r: 1 });
     showIntro();
   } else if (d.t === 'in') {
+    if (d.n < guestInput.n) return; // llegó atrasado
     guestInput = d; guestAt = performance.now();
   } else if (d.t === 'pause') {
     setPause(!!d.v, 1 - me);
@@ -528,10 +538,11 @@ function joinGame(code) {
   const alive = () => peer === p && !done;
   const use = c => {
     done = true; clearInterval(timer); conn = c;
+    rapido = c.relevo ? null : canalRapido(c, d => { if (c === conn) onGuestData(d); });
     c.on('data', d => { if (c === conn) onGuestData(d); });
     c.on('close', () => { if (c === conn) lostConnection(); });
     c.on('error', () => { if (c === conn) lostConnection(); });
-    msg('¡Conectadas!'); c.send({ t: 'hello' });
+    msg('¡Conectadas!'); c.send({ t: 'hello', r: 1 });
     if (c.relevo) p.destroy(); else relay.cerrar(); // el otro camino ya no hace falta
   };
   const stop = m => { done = true; clearInterval(timer); closeNet(); mode = 'menu'; msg(m); };
@@ -554,13 +565,14 @@ function joinGame(code) {
 $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJoinGo').onclick(); });
 
 function onGuestData(d) {
-  if (d.t === 'news') me = d.you;
+  if (d.t === 'rtc') { if (directo) directo.recibir(d); return; }
+  if (d.t === 'news') { me = d.you; rapidoOk = !!d.r; buscarWifi(true, onGuestData); }
   else if (d.t === 'page') guestPage(d);
   else if (d.t === 'start') { me = d.you; goFull(); S = null; parts = []; toasts = []; Fluido.reset(); startPlaying(); }
   else if (d.t === 'pause') { if (running) paintPause(!!d.v, d.by); }
   else if (d.t === 's') {
     if (d.ev) for (const e of d.ev) if (!Fluido.repetido(e)) handleEvent(e);
-    S = Fluido.recibir(d.s);
+    if (running) S = Fluido.recibir(d.s) || S;
   }
 }
 
@@ -590,7 +602,7 @@ function setPause(v, by) {
 function paintPause(v, by) {
   paused = v;
   $('pauseWho').textContent = v && mode !== 'solo' && by !== me ? Sim.CHARS[by] + ' puso pausa' : '';
-  $('pauseNet').textContent = mode === 'solo' || !conn ? '' : 'Conexión: ' + (conn.relevo ? 'por internet' : 'directa') + (mode === 'guest' && Fluido.ping ? ' · ' + Math.round(Fluido.ping * 1000) + ' ms' : '');
+  $('pauseNet').textContent = mode === 'solo' || !conn ? '' : 'Conexión: ' + (porInternet() ? 'por internet' + (directo ? directo.detalle : '') : 'directa') + (mode === 'guest' && Fluido.ping ? ' · ' + Math.round(Fluido.ping * 1000) + ' ms' : '');
   if (paused) show('sPause'); else hideScreens();
 }
 $('btnResume').onclick = () => togglePause();
@@ -1541,9 +1553,12 @@ function sendInput(now) {
   if (!conn || !conn.open) return;
   const d = { t: 'in', x: Math.round(input.x * 50) / 50, y: Math.round(input.y * 50) / 50, a: input.a, b: input.b, f: input.f, s: input.s };
   const btns = d.a + ',' + d.b + ',' + d.f + ',' + d.s, all = d.x + ',' + d.y + ',' + btns, wait = now - lastGuestSend;
-  if (btns === lastBtns && wait < (all === lastIn ? 150 : conn.relevo ? 60 : 30)) return;
+  if (btns === lastBtns && wait < (all === lastIn ? (porInternet() ? 150 : 60) : porInternet() ? 60 : 15)) return;
+  const boton = btns !== lastBtns;
   lastGuestSend = now; lastBtns = btns; lastIn = all;
-  d.n = Fluido.enviado(); conn.send(d);
+  d.n = Fluido.enviado();
+  const fue = rapidoOk && rapido && rapido(d);
+  if (boton || !fue) conn.send(d); // un botón no se puede perder
 }
 function frame(now) {
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -1566,10 +1581,12 @@ function frame(now) {
       }
     }
     S = Sim.snapshot(sim);
-    if (mode === 'host' && conn && conn.open && now - lastSend > (netEvents.length ? 30 : conn.relevo ? 85 : 45)) {
+    if (mode === 'host' && conn && conn.open && now - lastSend > (porInternet() ? (netEvents.length ? 30 : 85) : 28)) {
       lastSend = now;
       if (guestInput.n) S.ak = [guestInput.n, Math.round(now - guestAt) / 1000]; // para que el otro teléfono sepa a qué momento corresponde
-      conn.send({ t: 's', s: S, ev: netEvents });
+      // lo que pasó (eventos) no se puede perder: va siempre por la conexión normal, y cada segundo también va una foto
+      const seguro = netEvents.length || now - lastFull > 1000 || !rapidoOk || !rapido || !rapido({ t: 's', s: S });
+      if (seguro) { lastFull = now; conn.send({ t: 's', s: S, ev: netEvents }); }
       netEvents = [];
     }
   } else acc = 0;

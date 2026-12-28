@@ -115,7 +115,7 @@ const Relevo = (() => {
         const o = otras[yo] = {};
         try {
           o.en = enlace(await clave(await mias, d.pub), x => c.enviar(BASE + code + '/g/' + id, x));
-          let ya = false; o.en.on('data', m => { if (!ya && m.t === 'hello') { ya = true; alUnirse(o.en); } });
+          let ya = false; o.en.on('data', m => { if (!ya && m.t === 'hello') { ya = true; alUnirse(o.en, m); } });
         } catch (e) { delete otras[yo]; return; }
       }
       c.enviar(BASE + code + '/g/' + id, json({ k: 'aqui', pub: await publica(await mias) }));
@@ -143,3 +143,70 @@ const Relevo = (() => {
   }
   return { esperar, buscar };
 })();
+
+// ---------- canal rápido ----------
+// En la conexión directa, la conexión normal repite cada mensaje perdido y detiene a los que vienen atrás: con un wifi irregular eso
+// se siente como un tirón. Por este canal van solo los controles y las fotos del juego, que no importa perder: enseguida llega otra más nueva.
+function canalRapido(c, alLlegar) {
+  try {
+    const d = c.peerConnection.createDataChannel('rapido', { negotiated: true, id: 100, ordered: false, maxRetransmits: 0 });
+    d.onmessage = e => { try { alLlegar(JSON.parse(e.data)); } catch (x) { console.error(x); } };
+    return o => {
+      if (d.readyState !== 'open') return false;
+      if (d.bufferedAmount < 8000) d.send(JSON.stringify(o)); // si el wifi no da abasto, se salta esta
+      return true;
+    };
+  } catch (e) { return null; }
+}
+
+// ---------- buscar el camino directo mientras ya se juega por el segundo ----------
+// Los teléfonos se ponen de acuerdo por el segundo camino, sin depender del servidor de códigos. Si resulta, los mensajes pasan a ir
+// directo y el segundo camino queda de respaldo. c: enlace de Relevo; inicia: true en el teléfono que se unió.
+function buscarDirecto(c, inicia, alLlegar) {
+  let pc = null, seguro = null, rapido = null, intento = 0, fallos = 0, espera = null, timer = null, estado = 'buscando';
+  const vistos = { local: new Set(), otro: new Set() };
+  const clase = s => { const t = s.split(' '); return t[7] !== 'host' ? 'externa' : /\.local$/.test(t[4]) ? 'oculta' : 'wifi'; };
+  const abierto = d => !!d && d.readyState === 'open';
+  const porRelevo = c.send, avisar = o => porRelevo.call(c, Object.assign({ t: 'rtc', k: intento }, o));
+  const soltar = () => { clearTimeout(timer); if (pc) { pc.onicecandidate = pc.onconnectionstatechange = null; pc.close(); } pc = seguro = rapido = null; c.directo = false; };
+  function preparar() {
+    soltar(); espera = []; estado = 'buscando';
+    const p = pc = new RTCPeerConnection({ iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] });
+    const canal = (id, op) => { const d = p.createDataChannel('c' + id, Object.assign({ negotiated: true, id }, op)); d.onmessage = e => { try { alLlegar(JSON.parse(e.data)); } catch (x) { console.error(x); } }; d.onopen = listo; d.onclose = () => { if (pc === p) otraVez(); }; return d; };
+    const listo = () => { if (pc === p && abierto(seguro) && abierto(rapido)) { clearTimeout(timer); c.directo = true; fallos = 0; estado = 'directa'; } };
+    seguro = canal(1, {}); rapido = canal(2, { ordered: false, maxRetransmits: 0 });
+    p.onicecandidate = e => { if (e.candidate && e.candidate.candidate) { vistos.local.add(clase(e.candidate.candidate)); avisar({ c: e.candidate.toJSON() }); } };
+    p.onconnectionstatechange = () => { if (pc === p && (p.connectionState === 'failed' || p.connectionState === 'disconnected')) otraVez(); };
+    if (inicia) timer = setTimeout(otraVez, 15000);
+    return p;
+  }
+  function otraVez() { // se corta o no resulta: se sigue por el segundo camino y se prueba de nuevo, pocas veces
+    soltar(); estado = 'sin ruta';
+    if (inicia && c.open && ++fallos < 4) timer = setTimeout(ofrecer, 4000);
+  }
+  async function ofrecer() {
+    if (!c.open) return;
+    intento++;
+    try { const p = preparar(); await p.setLocalDescription(await p.createOffer()); avisar({ d: { type: p.localDescription.type, sdp: p.localDescription.sdp } }); } catch (e) { soltar(); estado = 'no disponible'; }
+  }
+  let fila = Promise.resolve();
+  async function atender(m) {
+    if (m.d && m.d.type === 'offer') { intento = m.k; preparar(); }
+    if (!pc || m.k !== intento) return;
+    const p = pc;
+    if (m.d) {
+      await p.setRemoteDescription(m.d);
+      if (m.d.type === 'offer') { await p.setLocalDescription(await p.createAnswer()); avisar({ d: { type: p.localDescription.type, sdp: p.localDescription.sdp } }); }
+      for (const q of espera.splice(0)) await p.addIceCandidate(q);
+    } else if (m.c) { vistos.otro.add(clase(m.c.candidate)); if (p.remoteDescription) await p.addIceCandidate(m.c); else espera.push(m.c); }
+  }
+  // por el canal seguro si está; si no, por el segundo camino
+  c.send = o => { if (c.directo && abierto(seguro)) seguro.send(JSON.stringify(o)); else porRelevo.call(c, o); };
+  c.on('close', () => { estado = 'cerrada'; soltar(); });
+  if (inicia) ofrecer();
+  return {
+    recibir(m) { fila = fila.then(() => atender(m)).catch(() => {}); },
+    rapido(o) { if (!c.directo || !abierto(rapido)) return false; if (rapido.bufferedAmount < 8000) rapido.send(JSON.stringify(o)); return true; },
+    get detalle() { return estado === 'directa' ? '' : ' (' + estado + ': ' + [...vistos.local].join('+') + ' / ' + [...vistos.otro].join('+') + ')'; },
+  };
+}
