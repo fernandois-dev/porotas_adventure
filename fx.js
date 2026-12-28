@@ -272,12 +272,12 @@ function glow(c, mid = 0.45) { // mancha de luz ya dibujada: es mucho más barat
 }
 const LQ = 4; // el mapa de luz se calcula a un cuarto de tamaño
 let lightCv = null;
-function flyPos(f) { return [f.x + Math.sin(time * 0.3 + f.p) * 1.5, f.y + Math.cos(time * 0.23 + f.p * 2) * 1.2, 0.3 + 0.7 * Math.max(0, Math.sin(time * 2 + f.p * 3))]; }
+function flyPos(f) { return [S.rm * Sim.ROOM.step + f.x + Math.sin(time * 0.3 + f.p) * 1.5, f.y + Math.cos(time * 0.23 + f.p * 2) * 1.2, 0.3 + 0.7 * Math.max(0, Math.sin(time * 2 + f.p * 3))]; }
 function fxLight(P, sx, sy) {
   const w = Math.ceil(VW / LQ), h = Math.ceil(VH / LQ);
   if (!lightCv || lightCv.width !== w || lightCv.height !== h) { lightCv = document.createElement('canvas'); lightCv.width = w; lightCv.height = h; }
   const ox = Math.round(-camX + sx), oy = Math.round(-camY + sy), sc = S.tot ? S.sc / S.tot : 0;
-  const big = [], ls = [], L = (x, y, r, c, a, to = ls) => { const X = x * T + ox, Y = y * T + oy, R = r * T; if (X > -R && Y > -R && X < VW + R && Y < VH + R) to.push([X, Y, R, c, a]); };
+  const big = [], ls = [], L = (x, y, r, c, a, to = ls) => { if (Sim.roomOf(x) !== S.rm) return; const X = x * T + ox, Y = y * T + oy, R = r * T; if (X > -R && Y > -R && X < VW + R && Y < VH + R) to.push([X, Y, R, c, a]); };
   P.forEach(p => L(p.x, p.y - 0.2, 3.6 + Math.sin(time * 3) * 0.08, '255,214,150', 0.65, big));
   for (const e of S.en) L(e.x, e.y, 1.1, '225,200,255', 0.4, big); // que los enemigos siempre se distingan
   for (const s of S.sd) L(s.x, s.y, 2.3 + Math.sin(time * 3) * 0.2, '255,225,130', 0.68);
@@ -290,7 +290,7 @@ function fxLight(P, sx, sy) {
   const cg = cageBox(); if (cg) L(cg.x + cg.w / 2, cg.y + cg.h / 2, 2.4, '255,214,140', 0.5, big);
   for (const r of fx.rings) L(r.x, r.y, r.r * 2.2, r.c, 0.75 * (1 - r.t / r.d));
   for (const d of drawings) for (const c of d.cells) L(c[0] + 0.5, c[1] + 0.5, 1.5, '255,240,200', 0.38);
-  if (S.mm) for (const x of [52.5, 55.5, 58.5]) for (const y of [4.7, 7.4]) L(x, y, 2.9, '255,226,170', 0.45, big); // el claro del memorice
+  if (S.mm) for (const x of [2, 5.3, 8.7, 12]) for (const y of [3.6, 7.4]) L(level.L.memo.x0 + 0.5 + x, y, 2.9, '255,226,170', 0.45, big); // el claro del memorice
   if (S.sc >= S.tot) for (let y = 0; y < level.H; y++) { const x = level.tiles[y].indexOf('X'); if (x >= 0) L(x + 0.5, y + 0.5, 3, '255,220,130', 0.7); }
   const n = 12 + Math.round(sc * 28), fl = [];
   for (let i = 0; i < n; i++) { const [x, y, a] = flyPos(flies[i]); fl.push([x, y, a]); L(x, y, 0.8, '220,255,140', a * 0.45); }
@@ -344,8 +344,8 @@ function stickerSquare(z) {
   ctx.fillStyle = '#fff'; roundRect(-z / 2, -z / 2, z, z, z * 0.16); ctx.fill();
   ctx.fillStyle = '#ffc93c'; star(0, 0, z * 0.39, z * 0.17);
 }
-function fxHud(dt, s, top) {
-  const slot = n => VW / 2 + (n - (S.tot - 1) / 2) * s * 2.2, ye = top + s * 1.1;
+function fxHud(dt, s) {
+  const slot = n => stickerX(n, s), ye = stickerY(s);
   for (const f of fx.fly) {
     f.t += dt;
     const a = Math.min(1, f.t / 0.35), b = Math.max(0, Math.min(1, (f.t - 1) / 0.45)), e = b * b * (3 - 2 * b), pop = 1 - Math.pow(1 - a, 3);

@@ -25,7 +25,8 @@ const Fluido = (() => {
 
   function recibir(s) {
     const t = ahora(), ult = fotos[fotos.length - 1];
-    if (ult && s.tm < ult.s.tm - 1) reset(); // partida nueva
+    if (ult && s.rm !== ult.s.rm && s.tm >= ult.s.tm) { fotos = []; reloj = null; yo = null; trazos = []; } // cruzaron una puerta: nada viene caminando desde la otra pantalla
+    else if (ult && s.tm < ult.s.tm - 1) reset(); // partida nueva
     else if (ult && s.tm < ult.s.tm) return null; // llegó atrasada: ya hay una más nueva
     else if (ult) { // se espera lo justo para que casi siempre haya una foto siguiente; un corte aislado no cuenta
       huecos.push(t - ult.t); if (huecos.length > 40) huecos.shift();
@@ -64,7 +65,7 @@ const Fluido = (() => {
   function caminar(dt) {
     const p = S.p[me], st = vista();
     const o = { x: yo.x, y: yo.y, fx: p.fx, fy: p.fy, carry: p.c ? 0 : -1, moving: false };
-    if (!p.d && !p.dr) {
+    if (!p.d && !p.dr && !S.cz) {
       Sim.walk(st, o, me, input, dt);
       p.fx = o.fx; p.fy = o.fy; p.m = o.moving ? 1 : 0;
     }

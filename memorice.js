@@ -16,19 +16,10 @@ const FIGS = [(x, y) => drawAlfajor(x, y, 0, T * .24), (x, y) => drawMush(x, y, 
   (x, y) => { ctx.fillStyle = '#8e9aa3'; ctx.save(); ctx.translate(x, y); ctx.rotate(-.7); ctx.fillRect(-T * .19, -T * .05, T * .38, T * .1); for (const [a, b] of [[-.2, -.06], [-.2, .06], [.2, -.06], [.2, .06]]) { ctx.beginPath(); ctx.arc(a * T, b * T, T * .075, 0, 7); ctx.fill(); } ctx.restore(); }]; // hueso
 
 let memoWas = 0; // para el tic tac de los últimos segundos
-const memoOn = () => !!(S && S.mm && !S.mm.d && S.p[me].x > level.L.memo.x0);
+const memoOn = () => !!(S && S.mm && !S.mm.d && S.rm === Sim.roomOf(level.L.memo.x0));
 const memoAt = n => { const m = level.L.memo; return [m.x + (n % m.cols) * m.dx, m.y + Math.floor(n / m.cols) * m.dy]; };
 
-// La cámara deja de seguirla y muestra todas las hojas, para que se puedan memorizar.
-function memoCam() {
-  const m = level.L.memo;
-  if (!memoOn() || S.p[me].x < m.x0 + 1) return null;
-  const s = hudSize(), top = 10 + s * 5.6, h = (m.rows - 1) * m.dy + 1, x = S.p[me].x * T;
-  const cx = (m.x + (m.cols - 1) * m.dx / 2) * T - (VW - 150) / 2;
-  const cy = (m.y - 0.5) * T - top - Math.max(0, (VH - top - h * T) / 3);
-  return [Math.max(Math.min(cx, x - T), x - VW + T * 1.5), cy];
-}
-
+const LEAF = 1.22; // tamaño de las hojas
 function leafCard(cx, cy, k, found) {
   ctx.fillStyle = 'rgba(0,0,0,.28)'; roundRect(cx - T * 0.42, cy - T * 0.36, T * 0.84, T * 0.84, T * 0.16); ctx.fill();
   ctx.fillStyle = k >= 0 ? '#fff6df' : '#c9772f'; roundRect(cx - T * 0.42, cy - T * 0.42, T * 0.84, T * 0.84, T * 0.16); ctx.fill();
@@ -44,26 +35,26 @@ function leafCard(cx, cy, k, found) {
 // Las hojas tapadas y las parejas van en el suelo; las recién dadas vuelta se levantan para que nadie las tape.
 function drawLeaves(list) {
   const m = S.mm;
-  if (!m || camX + VW < level.L.memo.x0 * T) return;
+  if (!m || S.rm !== Sim.roomOf(level.L.memo.x0)) return;
   const windy = m.g && !m.d && m.l < Sim.MEMO.warn && !CALM;
   m.c.forEach((c, n) => {
     let [x, y] = memoAt(n);
     if (m.w > 0 && m.f) { // vuela desde su lugar anterior
       const u = 1 - m.w / Sim.MEMO.wind, e = u * u * (3 - 2 * u), [a, b] = memoAt(m.f[n]), h = Math.sin(u * Math.PI);
       x = a + (x - a) * e + h * Math.sin(n * 2.1) * 0.6; y = b + (y - b) * e - h * 0.7;
-      list.push({ y: 90, f: () => { ctx.save(); ctx.translate(x * T, y * T); ctx.rotate(CALM ? 0 : (1 - e) * (n % 2 ? 6.283 : -6.283)); leafCard(0, 0, -1); ctx.restore(); } });
+      list.push({ y: 90, f: () => { ctx.save(); ctx.translate(x * T, y * T); ctx.rotate(CALM ? 0 : (1 - e) * (n % 2 ? 6.283 : -6.283)); ctx.scale(LEAF, LEAF); leafCard(0, 0, -1); ctx.restore(); } });
       return;
     }
     if (c > 0 && c < 100) {
-      list.push({ y: 80, f: () => { ctx.save(); ctx.translate(x * T, (y - 0.12) * T); ctx.scale(1.18, 1.18); leafCard(0, 0, c - 1); ctx.restore(); } });
+      list.push({ y: 80, f: () => { ctx.save(); ctx.translate(x * T, (y - 0.12) * T); ctx.scale(LEAF * 1.15, LEAF * 1.15); leafCard(0, 0, c - 1); ctx.restore(); } });
       return;
     }
     if (!c && windy) x += Math.sin(time * 26 + n) * 0.03 * (1.4 - m.l / Sim.MEMO.warn);
-    leafCard(x * T, y * T, c > 100 ? c - 101 : -1, true);
+    ctx.save(); ctx.translate(x * T, y * T); ctx.scale(LEAF, LEAF); leafCard(0, 0, c > 100 ? c - 101 : -1, true); ctx.restore();
   });
   const aim = m.u[me] ? -1 : m.a[me]; // la hoja que daría vuelta con el botón grande
   if (aim >= 0) {
-    const [x, y] = memoAt(aim), r = T * (0.47 + 0.025 * Math.sin(time * 7));
+    const [x, y] = memoAt(aim), r = T * LEAF * (0.47 + 0.025 * Math.sin(time * 7));
     ctx.strokeStyle = me ? '#ff8fa6' : '#7fe3ff'; ctx.lineWidth = T * 0.09; roundRect(x * T - r, y * T - r, r * 2, r * 2, T * 0.2); ctx.stroke();
   }
 }
@@ -73,25 +64,25 @@ function drawGust() { // rayas de viento sobre el claro
   if (!m || m.d || CALM || !(m.w > 0 || (m.g && m.l < Sim.MEMO.warn)) || !memoOn()) return;
   ctx.strokeStyle = 'rgba(255,255,255,' + (m.w > 0 ? 0.55 : 0.2) + ')'; ctx.lineWidth = T * 0.05; ctx.lineCap = 'round';
   for (let j = 0; j < 14; j++) {
-    const x = level.L.memo.x0 + (hash(j, 5) * 15 + time * (m.w > 0 ? 16 : 6)) % 15, y = 1.4 + hash(j, 9) * 10;
+    const x = level.L.memo.x0 + (hash(j, 5) * 15 + time * (m.w > 0 ? 16 : 6)) % 15, y = 1.2 + hash(j, 9) * 8.6;
     ctx.beginPath(); ctx.moveTo((x - 1.4) * T, y * T); ctx.quadraticCurveTo((x - 0.7) * T, (y - 0.18) * T, x * T, y * T); ctx.stroke();
   }
 }
 
-// Reloj, bajo los stickers. Devuelve cuánto baja los avisos.
-function drawMemoClock(s, top) {
+// Reloj, sobre los árboles de arriba. Devuelve si se está mostrando.
+function drawMemoClock(s) {
   const m = S.mm;
-  if (!memoOn()) { memoWas = 0; return 0; }
+  if (!memoOn()) { memoWas = 0; return false; }
   const low = m.g && m.l < Sim.MEMO.warn && !(m.w > 0), sec = Math.ceil(m.l);
   if (low && !paused && sec !== memoWas) tone(sec <= 5 ? 880 : 620, 0.08, 'triangle', 0.12);
   memoWas = sec;
-  const w = Math.min(VW * 0.4, 300), h = s * 1.15, x = VW / 2 - w / 2, y = top + s * 2.3, k = m.w > 0 ? 0 : m.l / m.t;
+  const w = Math.min(VW * 0.4, 300), h = s * 1.15, mid = roomMid(), x = mid - w / 2, y = stickerY(s) - h / 2, k = m.w > 0 ? 0 : m.l / m.t;
   ctx.fillStyle = 'rgba(12,38,37,.85)'; roundRect(x, y, w, h, h / 2); ctx.fill();
   if (k > 0.02) { ctx.fillStyle = low ? (Math.sin(time * 12) > 0 ? '#ff5a4d' : '#ff8a6b') : '#e0a21f'; roundRect(x + 2, y + 2, Math.max(h - 4, (w - 4) * k), h - 4, h / 2 - 2); ctx.fill(); }
   const found = m.c.filter(c => c > 100).length / 2, t = m.w > 0 ? '¡Viento!' : sec + ' s   ·   ' + found + ' de ' + m.c.length / 2;
   ctx.font = 'bold ' + Math.round(s * 0.85) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#12302f'; ctx.lineWidth = 4; ctx.strokeText(t, VW / 2, y + h * 0.76); ctx.fillStyle = '#fff'; ctx.fillText(t, VW / 2, y + h * 0.76);
-  return s * 1.5;
+  ctx.strokeStyle = '#12302f'; ctx.lineWidth = 4; ctx.strokeText(t, mid, y + h * 0.76); ctx.fillStyle = '#fff'; ctx.fillText(t, mid, y + h * 0.76);
+  return true;
 }
 
 function memoPair(e) {
