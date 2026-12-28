@@ -5,7 +5,7 @@ Aventura cooperativa para dos, en un bosque mágico. Se juega en el navegador, c
 - **Un teléfono:** elige "Jugar en un solo teléfono".
 - **Dos teléfonos:** una persona crea la partida y la otra entra con el código de 4 letras. Las dos necesitan internet.
 
-- **App para Android:** en [Releases](https://github.com/fernandois-dev/porotas_adventure/releases) está el APK. Con la app en los dos teléfonos se conectan directo, sin internet. Su código está en [`android/`](android/README.md).
+- **App para Android:** con la app en los dos teléfonos se conectan directo, sin internet. Su código, y cómo compilarla, está en [`android/`](android/README.md).
 
 Está hecho con HTML y JavaScript, sin pasos de compilación: basta abrir `index.html`.
 
