@@ -8,11 +8,13 @@
 const Fluido = (() => {
   const LISTAS = ['it', 'en', 'ba', 'di', 'tr']; // cosas que se mueven y tienen número propio (i)
   const SALTO = 2.5; // más lejos que esto (en casillas) no es caminar: es aparecer en otro lado
-  let fotos, reloj, espera, yo, falta, pasos, enviados, n, ping, ataques;
+  let n = 0; // número del último envío; no vuelve a cero, para que el otro teléfono reconozca lo atrasado
+  let fotos, reloj, espera, yo, falta, pasos, enviados, ping, ataques, huecos, trazos, vistos;
   function reset() {
-    fotos = []; reloj = null; espera = 0.1; // segundos de atraso con que se dibuja lo demás
+    fotos = []; reloj = null; espera = 0.08; huecos = []; // segundos de atraso con que se dibuja lo demás
     yo = null; falta = { x: 0, y: 0 };      // mi posición, y lo que queda por corregir
-    pasos = []; enviados = []; n = 0; ping = 0; ataques = [];
+    pasos = []; enviados = []; ping = 0; ataques = [];
+    trazos = []; vistos = new Map();        // mis trazos dibujados al instante, y cuáles del otro teléfono son los mismos
   }
   reset();
   const ahora = () => performance.now() / 1000;
@@ -23,8 +25,13 @@ const Fluido = (() => {
 
   function recibir(s) {
     const t = ahora(), ult = fotos[fotos.length - 1];
-    if (ult && s.tm < ult.s.tm) reset(); // partida nueva
-    else if (ult) espera = Math.min(0.35, Math.max(t - ult.t + 0.02, espera - 0.004, 0.07));
+    if (ult && s.tm < ult.s.tm - 1) reset(); // partida nueva
+    else if (ult && s.tm < ult.s.tm) return null; // llegó atrasada: ya hay una más nueva
+    else if (ult) { // se espera lo justo para que casi siempre haya una foto siguiente; un corte aislado no cuenta
+      huecos.push(t - ult.t); if (huecos.length > 40) huecos.shift();
+      const h = huecos.slice().sort((a, b) => a - b)[Math.floor(huecos.length * 0.9)];
+      espera += (Math.min(0.3, Math.max(0.04, h + 0.012)) - espera) * 0.15;
+    }
     fotos.push({ t, s }); if (fotos.length > 12) fotos.shift();
     const real = s.p[me];
     if (!yo || lejos(yo, real)) { yo = { x: real.x, y: real.y }; pasos = []; falta = { x: 0, y: 0 }; }
@@ -45,12 +52,17 @@ const Fluido = (() => {
     return c;
   }
 
-  function caminar(dt) {
-    const p = S.p[me], st = {
-      W: level.W, H: level.H, L: level.L, open: {}, blocks: S.bl, fran: S.fr,
-      tiles: level.tiles, puentes: S.br, enemies: S.en.map(e => ({ k: e.k === 3 ? 'shell' : '', alive: true, caught: e.c, x: e.x, y: e.y })),
+  const RADIO = [0.32, 0.55, 0.28, 0.45]; // de cada tipo de bicho, igual que en sim.js
+  function vista() { // el mundo tal como se ve aquí, en la forma que usan las reglas de sim.js
+    const st = {
+      W: level.W, H: level.H, L: level.L, open: {}, blocks: S.bl, fran: S.fr, tiles: level.tiles, puentes: S.br,
+      enemies: S.en.map(e => ({ k: e.k === 3 ? 'shell' : '', alive: true, caught: e.c, x: e.x, y: e.y, r: RADIO[e.k] })),
     };
     for (const g of S.g) st.open[g] = true;
+    return st;
+  }
+  function caminar(dt) {
+    const p = S.p[me], st = vista();
     const o = { x: yo.x, y: yo.y, fx: p.fx, fy: p.fy, carry: p.c ? 0 : -1, moving: false };
     if (!p.d && !p.dr) {
       Sim.walk(st, o, me, input, dt);
@@ -80,7 +92,22 @@ const Fluido = (() => {
     for (const l of LISTAS) for (const o of S[l]) poner(o, (a[l] || []).find(q => q.i === o.i), (b[l] || []).find(q => q.i === o.i));
     for (const q of S.bl) for (const e of ['ax', 'ay']) q[e] -= Math.sign(q[e]) * Math.min(Math.abs(q[e]), dt * 6);
     if (S.mm && S.mm.w > 0) S.mm.w = Math.max(0.001, S.mm.w - dt);
-    if (!paused) caminar(dt);
+    if (!paused) { caminar(dt); if (me === 0) volar(dt); }
+  }
+
+  // Mis trazos vuelan aquí al instante; los mismos trazos que manda el otro teléfono se esconden.
+  function volar(dt) {
+    const st = trazos.length ? vista() : null;
+    for (const q of trazos) {
+      q.t += dt; if (q.fin) continue;
+      for (let s = 0; s < 3 && !q.fin; s++) {
+        const v = Sim.STROKE.speed * dt / 3; q.x += q.dx * v; q.y += q.dy * v; q.dist += v;
+        q.fin = Sim.strokeEnds(st, q) || (q.hoja && Math.hypot(q.hoja.x - q.x, q.hoja.y - q.y) < 0.2);
+      }
+    }
+    for (const o of S.tr) if (!vistos.has(o.i)) { const q = trazos.find(z => !z.par); if (q) q.par = true; vistos.set(o.i, !!q); }
+    trazos = trazos.filter(q => q.t < 1.5);
+    S.tr = S.tr.filter(o => o.mio === undefined && !vistos.get(o.i)).concat(trazos.filter(q => !q.fin));
   }
 
   // Al tocar el botón de ataque, el brazo se mueve de inmediato; cuando llega el aviso del otro teléfono, no se repite.
@@ -89,6 +116,10 @@ const Fluido = (() => {
     if (!p || paused || p.li || p.c || p.d || p.dr || p.ca || p.ka > 0 || (ataques.length && ahora() - ataques[ataques.length - 1] < 0.5)) return;
     ataques.push(ahora());
     const k = me ? 'swing' : 'stroke'; SFX[k](); fx.arms[me] = { t: 0, dx: p.fx, dy: p.fy };
+    if (me) return;
+    const a = S.mm ? S.mm.a[0] : -1, l = a >= 0 ? memoAt(a) : null, hoja = l && { x: l[0], y: l[1] }, o = { x: p.x, y: p.y, fx: p.fx, fy: p.fy };
+    const [dx, dy] = Sim.aimStroke(vista(), o, hoja);
+    trazos.push({ i: 'mio' + n + '-' + trazos.length, mio: 1, x: p.x, y: p.y, dx, dy, c: S.nc || 0, dist: 0, t: 0, hoja });
   }
   function repetido(e) {
     if ((e.k !== 'swing' && e.k !== 'stroke') || e.p !== me || !ataques.length) return false;

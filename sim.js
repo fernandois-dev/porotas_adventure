@@ -400,7 +400,9 @@ function clearLine(st, x0, y0, x1, y1) {
   return true;
 }
 
-function throwStroke(st, p, leaf) {
+// Hacia dónde sale el trazo de Angela. hoja: centro de la hoja del memorice a la que apunta, si hay.
+// También la usa el teléfono que se une, para mostrar el trazo sin esperar respuesta (fluido.js).
+function aimStroke(st, p, hoja) {
   const d = Math.hypot(p.fx, p.fy) || 1;
   let ux = p.fx / d, uy = p.fy / d, best = 0.85; // puntería asistida: unos 30 grados a cada lado
   const fx = ux, fy = uy;
@@ -409,7 +411,16 @@ function throwStroke(st, p, leaf) {
     const dx = e.x - p.x, dy = e.y - p.y, q = Math.hypot(dx, dy) || 1, c = (dx * fx + dy * fy) / q;
     if (q < STROKE.range && c > best && clearLine(st, p.x, p.y, e.x, e.y)) { best = c; ux = dx / q; uy = dy / q; }
   }
-  if (leaf >= 0) { const l = st.memo.at[leaf], q = Math.hypot(l.x - p.x, l.y - p.y) || 1; ux = (l.x - p.x) / q; uy = (l.y - p.y) / q; }
+  if (hoja) { const q = Math.hypot(hoja.x - p.x, hoja.y - p.y) || 1; ux = (hoja.x - p.x) / q; uy = (hoja.y - p.y) / q; }
+  return [ux, uy];
+}
+// ¿el trazo choca aquí con un bicho o una pared, o llegó a su límite?
+function strokeEnds(st, q) {
+  return q.dist > STROKE.range || tileSolid(st, Math.floor(q.x), Math.floor(q.y), 'fly') || st.enemies.some(o => target(o) && Math.hypot(o.x - q.x, o.y - q.y) < o.r + 0.24);
+}
+
+function throwStroke(st, p, leaf) {
+  const [ux, uy] = aimStroke(st, p, leaf >= 0 ? st.memo.at[leaf] : null);
   st.strokes.push({ leaf, id: st.nextId, x: p.x, y: p.y, ux, uy, dist: 0, c: st.nextId % PAINTS });
   st.nextId++;
   p.cdA = STROKE.cd;
@@ -1116,7 +1127,7 @@ function snapshot(st) {
     ba: st.baits.map(b => ({ i: b.id, x: r(b.x), y: r(b.y), f: b.s === 'fly' ? 1 : 0, b: b.bites })),
     di: st.diapers.map(d => ({ i: d.id, x: r(d.x), y: r(d.y) })),
     tr: st.strokes.map(q => ({ i: q.id, x: r(q.x), y: r(q.y), dx: r(q.ux), dy: r(q.uy), c: q.c })),
-    br,
+    br, nc: st.nextId % PAINTS, // color del próximo trazo
     ne: st.nests.filter(n => n.full).map(n => ({ x: n.x, y: n.y })),
     sd: st.seeds.filter(s => !s.taken).map(s => ({ x: r(s.x), y: r(s.y) })),
     pg: st.scrolls.map(q => ({ x: q.x, y: q.y, k: q.k })),
@@ -1128,6 +1139,6 @@ function snapshot(st) {
   };
 }
 
-const Sim = { MEMO, LEVELS, PLATES, GATES, CHARS, parseLevel, newGame, update, snapshot, finishDraw, respawn, walk };
+const Sim = { MEMO, LEVELS, PLATES, GATES, CHARS, parseLevel, newGame, update, snapshot, finishDraw, respawn, walk, aimStroke, strokeEnds, STROKE };
 if (typeof module !== 'undefined') module.exports = Sim; else globalThis.Sim = Sim;
 })();
