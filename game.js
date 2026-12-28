@@ -3,15 +3,15 @@
 
 const $ = id => document.getElementById(id);
 const cv = $('c');
-let ctx = cv.getContext('2d'); // let: los stickers del álbum se dibujan con las mismas funciones
+let ctx = cv.getContext('2d', { alpha: false }); // let: los stickers del álbum se dibujan con las mismas funciones
 let DPR = 1, VW = 0, VH = 0, T = 48;
 
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = Math.min(window.devicePixelRatio || 1, Calidad.max);
   VW = window.innerWidth; VH = window.innerHeight;
   cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR);
-  T = Math.max(28, Math.min(VH / 8.5, VW / 13));
-  staticCanvas = null;
+  const t = Math.max(28, Math.min(VH / 8.5, VW / 13));
+  if (t !== T) { T = t; staticFor = -1; }
 }
 window.addEventListener('resize', resize);
 
@@ -23,6 +23,7 @@ let S = null;          // última foto del juego que se dibuja
 let me = 0;            // qué jugadora soy
 let peer = null, conn = null;
 let guestInput = { x: 0, y: 0, a: 0, b: 0, f: 0, s: 0 };
+let guestAt = 0; // cuándo llegó guestInput
 let netEvents = [];
 let lastSend = 0;
 let paused = false;
@@ -498,7 +499,7 @@ function onHostData(d) {
     conn.send({ t: 'news', you: 1 - me });
     showIntro();
   } else if (d.t === 'in') {
-    guestInput = d;
+    guestInput = d; guestAt = performance.now();
   } else if (d.t === 'pause') {
     setPause(!!d.v, 1 - me);
   } else if (d.t === 'draw') {
@@ -555,11 +556,11 @@ $('joinCode').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnJo
 function onGuestData(d) {
   if (d.t === 'news') me = d.you;
   else if (d.t === 'page') guestPage(d);
-  else if (d.t === 'start') { me = d.you; goFull(); S = null; parts = []; toasts = []; startPlaying(); }
+  else if (d.t === 'start') { me = d.you; goFull(); S = null; parts = []; toasts = []; Fluido.reset(); startPlaying(); }
   else if (d.t === 'pause') { if (running) paintPause(!!d.v, d.by); }
   else if (d.t === 's') {
-    if (d.ev) for (const e of d.ev) handleEvent(e);
-    S = d.s;
+    if (d.ev) for (const e of d.ev) if (!Fluido.repetido(e)) handleEvent(e);
+    S = Fluido.recibir(d.s);
   }
 }
 
@@ -589,6 +590,7 @@ function setPause(v, by) {
 function paintPause(v, by) {
   paused = v;
   $('pauseWho').textContent = v && mode !== 'solo' && by !== me ? Sim.CHARS[by] + ' puso pausa' : '';
+  $('pauseNet').textContent = mode === 'solo' || !conn ? '' : 'Conexión: ' + (conn.relevo ? 'por internet' : 'directa') + (mode === 'guest' && Fluido.ping ? ' · ' + Math.round(Fluido.ping * 1000) + ' ms' : '');
   if (paused) show('sPause'); else hideScreens();
 }
 $('btnResume').onclick = () => togglePause();
@@ -831,23 +833,35 @@ bindBtn($('btnDrawBack'), () => { if (drawOpen()) sendDrawing(null); });
 // ---------- dibujo ----------
 function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 const EDGE = 6;
-let level = null, staticCanvas = null, staticFor = -1;
+let level = null, staticFor = -1;
+// El fondo fijo va en trozos: entero es más grande que lo que muchos teléfonos y tabletas pueden dibujar rápido.
+const TROZO = 1024;
+let trozos = [], trozosX = 0; // trozosX: dónde empieza el primero, en píxeles
 
 function buildStatic(lv) {
   level = Sim.parseLevel(lv);
-  const { W, H, tiles } = level;
-  const c = document.createElement('canvas');
   // el bosque sigue más allá del mapa, para que la cámara pueda correrse y nada quede bajo los botones
-  c.width = Math.ceil((W + 2 * EDGE) * T); c.height = Math.ceil((H + 2 * EDGE) * T);
-  const g = c.getContext('2d');
-  g.translate(EDGE * T, EDGE * T);
+  trozosX = -Math.ceil(EDGE * T);
+  trozos = [];
+  for (let x = trozosX; x < (level.W + EDGE) * T; x += TROZO) {
+    const c = document.createElement('canvas');
+    c.width = TROZO + 1; c.height = Math.ceil((level.H + 2 * EDGE) * T); // 1 px de más, para que no se vea la unión
+    const g = c.getContext('2d');
+    g.translate(-x, -trozosX);
+    paintStatic(g, Math.floor(x / T) - 1, Math.ceil((x + TROZO) / T) + 1);
+    trozos.push(c);
+  }
+  staticFor = lv;
+}
+function paintStatic(g, x0, x1) { // solo las columnas x0 a x1
+  const { W, H, tiles } = level;
   // pasto parejo, con manchas suaves
   g.fillStyle = '#64aa4e'; g.fillRect(0, 0, W * T, H * T);
   for (let k = 0; k < W * H / 3; k++) {
     g.fillStyle = k % 2 ? 'rgba(78,150,62,.22)' : 'rgba(150,205,100,.16)';
     g.beginPath(); g.ellipse(hash(k, 3) * W * T, hash(k, 8) * H * T, T * (0.6 + hash(k, 5)), T * (0.4 + hash(k, 6) * 0.6), 0, 0, 7); g.fill();
   }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+  for (let y = 0; y < H; y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) {
     const t = tiles[y][x], px = x * T, py = y * T;
     if (t === '#' || t === 'N') continue;
     // matitas de pasto
@@ -868,7 +882,7 @@ function buildStatic(lv) {
     }
   }
   // árboles (de arriba hacia abajo para que se superpongan bien)
-  for (let y = -EDGE; y < H + EDGE; y++) for (let x = -EDGE; x < W + EDGE; x++) {
+  for (let y = -EDGE; y < H + EDGE; y++) for (let x = Math.max(-EDGE, x0); x < Math.min(W + EDGE, x1); x++) {
     const t = tiles[y] && tiles[y][x];
     if (t !== undefined && t !== '#' && t !== 'N') continue;
     const px = x * T, py = y * T;
@@ -884,7 +898,6 @@ function buildStatic(lv) {
     if (r < 0.12) { g.fillStyle = '#ff7a7a'; g.beginPath(); g.arc(px + T * 0.6, py + T * 0.45, T * 0.06, 0, 7); g.fill(); }
   }
   dibujarRastros(g, level.L);
-  staticCanvas = c; staticFor = lv;
 }
 
 let camX = null, camY = 0;
@@ -901,9 +914,10 @@ function render(dt) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#0d1a13'; ctx.fillRect(0, 0, VW, VH);
   if (!S) { ctx.fillStyle = '#fff8e7'; ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; if (running) ctx.fillText('Cargando…', VW / 2, VH / 2); return; }
-  if (!staticCanvas || staticFor !== S.lv) buildStatic(S.lv);
+  if (staticFor !== S.lv) buildStatic(S.lv);
   const { W, H, tiles } = level;
-  const k = mode === 'guest' ? 1 - Math.exp(-dt * 18) : 1;
+  if (mode === 'guest') Fluido.cuadro(dt);
+  const k = 1; // en el teléfono que se une, las posiciones ya vienen suavizadas (fluido.js)
   const P = S.p.map((p, i) => Object.assign({}, p, sm('p' + i, p.x, p.y, k)));
   const myP = P[me];
   // cámara
@@ -917,7 +931,7 @@ function render(dt) {
   if (shake > 0) { shake -= dt; const m = CALM ? 0 : Math.min(7, 38 * shake); sx = Math.sin(time * 95) * m; sy = Math.cos(time * 83) * m; }
   ctx.save();
   ctx.translate(Math.round(-camX + sx), Math.round(-camY + sy));
-  ctx.drawImage(staticCanvas, -EDGE * T, -EDGE * T);
+  trozos.forEach((c, i) => { const x = trozosX + i * TROZO; if (x < camX + VW + 10 && x + TROZO > camX - 10) ctx.drawImage(c, x, trozosX); });
 
   const x0 = Math.max(0, Math.floor(camX / T) - 1), x1 = Math.min(W, Math.ceil((camX + VW) / T) + 1);
   const y0 = Math.max(0, Math.floor(camY / T) - 1), y1 = Math.min(H, Math.ceil((camY + VH) / T) + 1);
@@ -1001,10 +1015,9 @@ function drawPlate(px, py, t, x, y) {
   const cx = px + T / 2, cy = py + T / 2;
   ctx.fillStyle = '#7d8a86'; ctx.beginPath(); ctx.arc(cx, cy, T * 0.4, 0, 7); ctx.fill();
   ctx.fillStyle = pressed ? '#9af7ff' : '#a8b5ae'; ctx.beginPath(); ctx.arc(cx, cy - (pressed ? 0 : T * 0.04), T * 0.32, 0, 7); ctx.fill();
-  if (pressed) { ctx.shadowColor = '#6ff'; ctx.shadowBlur = 20; }
+  if (pressed) { const r = T * 0.42; ctx.drawImage(glow('150,255,255'), cx - r, cy - r, r * 2, r * 2); }
   ctx.fillStyle = pressed ? '#ffffff' : '#6b7873';
   star(cx, cy - (pressed ? 0 : T * 0.04), T * 0.16, T * 0.07);
-  ctx.shadowBlur = 0;
 }
 function star(cx, cy, r1, r2) {
   ctx.beginPath();
@@ -1160,13 +1173,13 @@ function drawBlock(px, py) {
 function roundRect(x, y, w, h, r) {
   ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
-function drawHeart(cx, cy, s, glow) {
-  if (glow) { ctx.shadowColor = '#ff8fab'; ctx.shadowBlur = 12; }
+function drawHeart(cx, cy, s, halo) {
+  if (halo) { const r = s * 2; ctx.drawImage(glow('255,143,171'), cx - r, cy - r, r * 2, r * 2); }
   ctx.fillStyle = '#ff4d6d';
   ctx.beginPath(); ctx.moveTo(cx, cy + s * 0.9);
   ctx.bezierCurveTo(cx - s * 1.3, cy, cx - s * 0.8, cy - s * 0.9, cx, cy - s * 0.35);
   ctx.bezierCurveTo(cx + s * 0.8, cy - s * 0.9, cx + s * 1.3, cy, cx, cy + s * 0.9);
-  ctx.fill(); ctx.shadowBlur = 0;
+  ctx.fill();
 }
 function drawMush(cx, cy, flying) {
   if (!flying) { ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(cx, cy + T * 0.22, T * 0.24, T * 0.08, 0, 0, 7); ctx.fill(); }
@@ -1519,6 +1532,16 @@ function drawJoystick() {
 // ---------- bucle principal ----------
 function idle(i) { const p = sim.players[i]; return { x: 0, y: 0, a: p.lastA, b: p.lastB, f: p.lastF, s: p.lastS }; }
 let last = performance.now(), acc = 0, lastGuestSend = 0;
+// Los controles se mandan apenas cambian; si no cambian, solo de vez en cuando.
+let lastIn = '', lastBtns = '', lastA = 0;
+function sendInput(now) {
+  if (!conn || !conn.open) return;
+  const d = { t: 'in', x: Math.round(input.x * 50) / 50, y: Math.round(input.y * 50) / 50, a: input.a, b: input.b, f: input.f, s: input.s };
+  const btns = d.a + ',' + d.b + ',' + d.f + ',' + d.s, all = d.x + ',' + d.y + ',' + btns, wait = now - lastGuestSend;
+  if (btns === lastBtns && wait < (all === lastIn ? 150 : conn.relevo ? 60 : 30)) return;
+  lastGuestSend = now; lastBtns = btns; lastIn = all;
+  d.n = Fluido.enviado(); conn.send(d);
+}
 function frame(now) {
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
   time += dt;
@@ -1540,20 +1563,21 @@ function frame(now) {
       }
     }
     S = Sim.snapshot(sim);
-    if (mode === 'host' && conn && conn.open && now - lastSend > (conn.relevo ? 85 : 50)) {
+    if (mode === 'host' && conn && conn.open && now - lastSend > (netEvents.length ? 30 : conn.relevo ? 85 : 45)) {
       lastSend = now;
+      if (guestInput.n) S.ak = [guestInput.n, Math.round(now - guestAt) / 1000]; // para que el otro teléfono sepa a qué momento corresponde
       conn.send({ t: 's', s: S, ev: netEvents });
       netEvents = [];
     }
   } else acc = 0;
   if (mode === 'solo' && sim) me = sim.active;
-  if (running && mode === 'guest' && conn && conn.open && now - lastGuestSend > (conn.relevo ? 85 : 40)) {
-    lastGuestSend = now;
-    conn.send({ t: 'in', x: Math.round(input.x * 100) / 100, y: Math.round(input.y * 100) / 100, a: input.a, b: input.b, f: input.f, s: input.s });
+  if (running && mode === 'guest') {
+    if (input.a !== lastA) { lastA = input.a; Fluido.atacar(); }
+    sendInput(now);
   }
   music(dt);
   frameCuento(dt);
-  if (running) { render(dt); updateButtons(); }
+  if (running) { if (!paused) Calidad.cuadro(dt); render(dt); updateButtons(); }
   else if (portadaOn()) framePortada(dt);
   else { ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.fillStyle = '#0d1a13'; ctx.fillRect(0, 0, VW, VH); }
   requestAnimationFrame(frame);

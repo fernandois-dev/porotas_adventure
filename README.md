@@ -12,6 +12,7 @@ Está hecho con HTML y JavaScript, sin pasos de compilación: basta abrir `index
 | `sim.js` | Reglas, mapa y acertijos |
 | `game.js` | Pantalla, controles, sonido y conexión |
 | `red.js` | Segundo camino entre teléfonos |
+| `fluido.js` | Movimiento parejo en el segundo teléfono y calidad según el equipo |
 | `memorice.js` | El claro del memorice |
 | `portada.js` | La portada y el menú |
 | `fx.js` | Luces y efectos |

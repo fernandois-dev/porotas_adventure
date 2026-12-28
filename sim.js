@@ -201,6 +201,7 @@ function tileSolid(st, tx, ty, who) {
   // la jaula solo se pisa persiguiendo un alfajor que cayó adentro
   // con ardillas adentro solo pasan los alfajores (caben entre los barrotes) y, si la puerta se levanta, otra ardilla
   if (c === 'u' && (who === 'e' || (who === 'bait' && st.cageShut) || (who !== 'bait' && who !== 'snack' && st.enemies.some(e => e.caught)))) return true;
+  if (c === '~' && st.puentes && st.puentes.includes(tx + ty * st.W)) return false;
   if (c === '~') return who !== 'fly' && who !== 'snack';
   if (GATES.includes(c) && !st.open[c]) return true;
   if (blockAt(st, tx, ty) >= 0) return true;
@@ -287,6 +288,21 @@ function pressed(p, inp, key, lastKey) {
   return false;
 }
 
+// Caminar. También la usa el teléfono que se une, para mover a su jugadora sin esperar respuesta (fluido.js).
+function walk(st, p, i, inp, dt) {
+  let ix = inp.x || 0, iy = inp.y || 0;
+  const m = Math.hypot(ix, iy);
+  if (m > 1) { ix /= m; iy /= m; }
+  p.moving = m > 0.2;
+  if (!p.moving) return null;
+  const a = Math.round(Math.atan2(iy, ix) / (Math.PI / 4)) * (Math.PI / 4);
+  p.fx = Math.round(Math.cos(a) * 100) / 100; p.fy = Math.round(Math.sin(a) * 100) / 100;
+  let speed = p.carry >= 0 ? 3.2 : 3.8;
+  if (st.fran === i) speed *= 0.92;
+  const sp = speed * dt, res = moveBox(st, p, ix * sp, iy * sp, PR, 'p');
+  return { ix, iy, bx: res.bx, by: res.by };
+}
+
 function updatePlayer(st, i, inp, dt) {
   const p = st.players[i];
   if (p.inv > 0) p.inv -= dt;
@@ -301,17 +317,9 @@ function updatePlayer(st, i, inp, dt) {
   }
   const pa = pressed(p, inp, 'a', 'lastA'), pb = pressed(p, inp, 'b', 'lastB'), pf = pressed(p, inp, 'f', 'lastF'), ps = pressed(p, inp, 's', 'lastS');
   if (p.down || p.drawing) { p.moving = false; return; }
-  let ix = inp.x || 0, iy = inp.y || 0;
-  const m = Math.hypot(ix, iy);
-  if (m > 1) { ix /= m; iy /= m; }
-  p.moving = m > 0.2;
-  if (p.moving) {
-    const a = Math.round(Math.atan2(iy, ix) / (Math.PI / 4)) * (Math.PI / 4);
-    p.fx = Math.round(Math.cos(a) * 100) / 100; p.fy = Math.round(Math.sin(a) * 100) / 100;
-    let speed = p.carry >= 0 ? 3.2 : 3.8;
-    if (st.fran === i) speed *= 0.92;
-    const sp = speed * dt;
-    const res = moveBox(st, p, ix * sp, iy * sp, PR, 'p');
+  const res = walk(st, p, i, inp, dt);
+  if (res) {
+    const { ix, iy } = res;
     let pushed = false;
     if ((res.bx && Math.abs(ix) > 0.6) || (res.by && Math.abs(iy) > 0.6)) {
       const horiz = res.bx && Math.abs(ix) > 0.6;
@@ -1120,6 +1128,6 @@ function snapshot(st) {
   };
 }
 
-const Sim = { MEMO, LEVELS, PLATES, GATES, CHARS, parseLevel, newGame, update, snapshot, finishDraw, respawn };
+const Sim = { MEMO, LEVELS, PLATES, GATES, CHARS, parseLevel, newGame, update, snapshot, finishDraw, respawn, walk };
 if (typeof module !== 'undefined') module.exports = Sim; else globalThis.Sim = Sim;
 })();
