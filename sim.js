@@ -4,29 +4,35 @@
 // (o el único teléfono en modo "un solo teléfono").
 // Jugadora 0 = Angela (lápiz mágico), jugadora 1 = Gabriela (alfajores). La Fran va en la espalda de una.
 
-const PLATES = 'abc';
-const GATES = 'ABCDF';
+const PLATES = 'abcg';
+const GATES = 'ABCDFG';
 const CHARS = ['Angela', 'Gabriela'];
+
+// Cada pantalla cabe entera en el teléfono. La número i parte en la columna i * step.
+// Una puerta es todo lo que no es árbol en la primera o la última columna: lleva a la pantalla de al lado.
+const ROOM = { w: 15, h: 11, step: 16 };
+const roomOf = x => Math.floor(x / ROOM.step);
+const isDoor = tx => { const c = tx % ROOM.step; return c === 0 || c === ROOM.w - 1; };
+const CROSS = 0.3; // segundos entre tocar la puerta y aparecer al otro lado
 
 const LEVELS = [
   {
     name: 'El bosque mordisqueado',
+    // Seis pantallas de 15 x 11, una al lado de la otra, con una columna de separación.
     map: [
-      '###################################################################',
-      '#a......N.#.,...~~~#uu###..,.........#........S.#..,......,...#####',
-      '#...,.R...#.....~~~#uu###.R..........#.c........#............,#####',
-      '#.........#..R..~~~#..###...~~~~~.e..####.e.....#.............#####',
-      '##.....e..#.....~~~.....#...~~~~~....#..#....q..#.............#.X.#',
-      '#..1......A.....~~~.....B...~~S~~....C..D..##.................F...#',
-      '#.......,.A...e.~~~..q..B...~~.~~..,.C..DR.#..................F...#',
-      '#..2......#.....~~~.....#...~~~~~....#..#.......#.............#...#',
-      '#.,...e...#.....~~~.R...#...~~~~~....####...e...#.............#...#',
-      '#......R..#.R...~~~...q.#........e...#..e.......#.............#####',
-      '#.R.......#...,.~~~...R.#.R.......Rc.#.R...h..R.#,............#####',
-      '#...##...a#.....~~~..,..#....,.......#.........,#.....,.....,.#####',
-      '###################################################################',
+      '###############################################################################################',
+      '#......N......###.,...~~~#uu#####..,..........###....#......S.###..,......,...########...######',
+      '#a..,.R.......###.....~~~#uu#####.R........R..###.g..#.g......###............,######.......####',
+      '#..........,.####..R..~~~#..#####...~~~~~..e..###....####..e..###.............#####....X....###',
+      '##........e...###.....~~~.....###...~~~~~.....###..,.#..#.....###.............#####.........###',
+      '#..1..........A#......~~~.....B#....~~S~~.....C#.....G..D...q..#..............F#............###',
+      '#.......,.....A#....e.~~~..q..B#....~~.~~..,..C#.....G..D......#..............F#............###',
+      '#..2..........###.....~~~.R...###...~~~~~.....###....#..#.....###.............#####.........###',
+      '#.,....e......###.R...~~~...q.###........e....###.R..####..e..###.............######.......####',
+      '#..R..##...R.a###...,.~~~..,R.###.R..#....Rc..###....#..hR...,###,....,.....,.#################',
+      '###############################################################################################',
     ],
-    groups: { A: 'all', B: 'cage', C: 'any', D: 'stink', F: 'memo' },
+    groups: { A: 'all', B: 'cage', C: 'any', D: 'stink', F: 'memo', G: 'any' },
     gateMsgs: {
       A: '¡Muy bien! ¡Se abrió el camino!',
       D: '¡La flor se desmayó de la pura hediondez!',
@@ -38,57 +44,46 @@ const LEVELS = [
       ['¡El río se quedó sin puente! ¿Quién sabe dibujar por aquí?', 'Dicen que el lápiz mágico funciona mirando al agua…', 'Angela: mira al río, toca ✏️ y dibuja un puente'],
       ['¡Ardillas ladronas! ¿Alguien trae algo dulce?', 'Una jaula vacía, una ardilla golosa… mmm…', 'Gabriela: ponte frente a la jaula y lanza un alfajor 🍪'],
       ['Un cascarudo se quedó dormido encima del botón. ¡Qué fresco!', 'Si gira, todo le rebota. ¿Qué se podrá usar para que no gire?', 'Angela lo pinta con 🎨 para que quede pegado y Gabriela le da un cucharazo 🥄'],
-      ['Un botón, una puerta y dos aventureras. ¡Hagan la cuenta!', 'El botón se suelta apenas se bajan. ¿Y si una se queda?', 'Una pisa el botón y la otra pasa'],
-      ['¡Una flor tapa el paso! Dicen que tiene la nariz muy delicada…', '¿Quién de la familia huele más fuerte?', 'La que pasa lleva a la Fran y le lanza un pañal 👶 a la flor'],
-      ['¡Pasó una! ¿Y la otra? Aquí falta gente…', 'Me contaron que hay otro botón por este lado', 'Pisa el otro botón para que pase tu compañera'],
+      ['Un botón, una puerta y dos aventureras. ¡Hagan la cuenta!', 'El botón se suelta apenas se bajan. ¿Y si una se queda?', 'Una pisa el botón y la otra sale por la puerta. ¡Salen las dos!'],
+      ['¡Una flor tapa el paso! Dicen que tiene la nariz muy delicada…', '¿Quién de la familia huele más fuerte?', 'Una pisa el botón. La otra pasa con la Fran y le lanza un pañal 👶 a la flor'],
+      ['¡Pasó una! ¿Y la otra? Aquí falta gente…', 'Me contaron que hay otro botón por este lado', 'Pisa el otro botón para que pase, o sal por la puerta: ¡salen las dos!'],
       ['¡Aún falta un sticker! Algo brilla por ahí…', null, null], // se completa según cuál falte
       ['¡Sigan las huellas! Hay un claro con hojas que esconden figuras…', 'Cada una da vuelta una hoja. Si son iguales, se quedan', 'Angela da vuelta hojas de lejos 🎨 y Gabriela, de cerca 🥄. ¡Antes de que llegue el viento!'],
       ['¡Las huellas entran a la cueva! ¡Ahí está el culpable!', 'Bueno, el sospechoso. Mi abogado me corrigió.', 'Vayan juntas a la cueva'],
     ],
-    // Dónde vuelven si se duermen las dos: la última zona a la que llegaron ambas.
-    checkpoints: [
-      { x: 0, spots: [[3.5, 5.5], [3.5, 7.5]] },
-      { x: 11, spots: [[12.5, 5.5], [12.5, 6.5]] },
-      { x: 19, spots: [[20.5, 5.5], [20.5, 7.5]] },
-      { x: 25, spots: [[25.5, 5.5], [25.5, 6.5]] },
-      { x: 38, spots: [[38.5, 5.5], [38.5, 6.5]] },
-      { x: 49, spots: [[49.5, 5.5], [49.5, 6.5]] },
-    ],
     // Pergaminos en el suelo. Con el de la tierra se remueven los montículos.
-    scrolls: [{ x: 14, y: 2, k: 'tierra' }],
+    scrolls: [{ x: 20, y: 2, k: 'tierra' }],
     // Montículos: solo aquí se puede remover la tierra. El primero se ve antes de tener el pergamino.
     mounds: [
       { x: 7, y: 7, k: 'diente' },
-      { x: 12, y: 7, k: 'lapiz' },
-      { x: 22, y: 8, k: 'corazones' },
-      { x: 35, y: 8, k: 'calcetin' },
-      { x: 41, y: 10, k: 'alfajor' },
+      { x: 18, y: 7, k: 'lapiz' },
+      { x: 25, y: 8, k: 'corazones' },
+      { x: 44, y: 8, k: 'calcetin' },
+      { x: 51, y: 8, k: 'alfajor' },
     ],
     // Cascarudos: duermen sobre un botón y lo tapan. Giran si alguien se acerca y todo les rebota;
     // hay que pegarlos con pintura (Angela) y romperles el caparazón de un cucharazo (Gabriela).
-    shells: [{ x: 35, y: 10 }],
+    shells: [{ x: 43, y: 9 }],
     // Historia: por donde pasó Rescoldito hay huellas [x, y, ángulo] y mordiscos (van sobre árboles, no estorban).
     // Los rincones sin color están siempre en otro lado, sin huellas ni mordiscos.
-    tracks: [[5.2, 3.6, 80], [6.4, 4.2, 95], [7.6, 3.7, 85], [8.8, 4.3, 110], [20.6, 6.4, 100], [21.7, 7.1, 115], [22.3, 8.2, 100], [23.2, 7.5, 70], [26.3, 9.2, 120], [27.6, 10.4, 95], [29.1, 10, 90], [30.6, 10.6, 85], [32.2, 10.1, 75], [33.6, 9.6, 50], [38.7, 7.4, 10], [41.6, 6.5, 100], [42.7, 7.2, 100], [44.2, 7.6, 80], [45.6, 7, 60], [47, 6.2, 70], [48.5, 5.8, 90], [49.7, 6.3, 95], [63.6, 6.4, 40]],
-    bites: [{ k: 'letrero', x: 10, y: 3 }, { k: 'arbol', x: 24, y: 8, flip: 1 }, { k: 'arbol', x: 29, y: 12 }, { k: 'arbol', x: 43, y: 5 }],
+    tracks: [[5.2, 3.6, 80], [6.6, 4.2, 95], [8, 3.7, 85], [9.6, 4.2, 100], [11.2, 4.4, 100], [12.7, 5.2, 110], [25.7, 9.2, 45], [26.7, 8.3, 60], [28, 7.5, 60], [29.2, 6.5, 50], [33.8, 7.2, 150], [34.9, 8.4, 105], [36.4, 8.4, 90], [38.7, 8.6, 100], [40.4, 9, 85], [42, 8.2, 45], [43.6, 7, 50], [45, 6.2, 70], [49.6, 6.7, 80], [51.2, 6.1, 85], [54.4, 7.2, 10], [57.8, 6.7, 100], [59.2, 6.1, 80], [60.8, 6.5, 95], [81.8, 6.4, 85], [83.6, 5.9, 70], [85.4, 5.2, 50]],
+    bites: [{ k: 'letrero', x: 13, y: 3 }, { k: 'arbol', x: 30, y: 8, flip: 1 }, { k: 'arbol', x: 37, y: 9 }, { k: 'arbol', x: 56, y: 3 }],
     // r = tamaño inicial; crecen hasta max cuando alguien se acerca
     grays: [
-      { x: 2, y: 10.4, r: 1.7, max: 2.3 },
-      { x: 13.2, y: 10.4, r: 0, max: 2.6 },
-      { x: 34.2, y: 2.6, r: 0.6, max: 3 },
-      { x: 42.6, y: 1.8, r: 0, max: 1.9 },
+      { x: 2, y: 8.4, r: 1.7, max: 2.3 },
+      { x: 19.2, y: 8.6, r: 0, max: 2.6 },
+      { x: 43.4, y: 2.4, r: 0.6, max: 2.8 },
+      { x: 60.6, y: 2, r: 0, max: 2 },
     ],
     // Pistas: se encuentran al acercarse a menos de r
     pistas: [
-      { k: 'letrero', x: 9.4, y: 3.6, r: 1.7 },
-      { k: 'gris1', x: 2.2, y: 10.2, r: 2 },
-      { k: 'arbol', x: 23.4, y: 8.6, r: 1.6 },
-      { k: 'gris2', x: 34.2, y: 2.6, r: 2.4 },
+      { k: 'letrero', x: 13.1, y: 4.1, r: 1.6 },
+      { k: 'gris1', x: 2.2, y: 8.6, r: 1.6 },
+      { k: 'arbol', x: 29.4, y: 8.6, r: 1.6 },
+      { k: 'gris2', x: 43.4, y: 2.4, r: 2.2 },
     ],
     // Memorice: el claro de hojas que cierra la cueva. x, y = centro de la primera hoja; dx, dy = separación.
-    // Los bichos no entran desde la columna calm hacia la derecha.
-    memo: { x: 51.05, y: 4.05, dx: 1.25, dy: 1.3, cols: 8, rows: 4, x0: 49 },
-    calm: 48,
+    memo: { x: 66.65, y: 3.1, dx: 1.4, dy: 1.55, cols: 8, rows: 4, x0: 64 },
     winMsg: '¡Siguieron las huellas hasta la cueva!',
   },
 ];
@@ -168,7 +163,7 @@ function newGame(levelIdx, solo) {
     diapers: [], // pañales volando
     strokes: [], // trazos de color volando
     nextId: 1,
-    seeds: P.ent.seeds.map(s => ({ x: s.x, y: s.y, taken: false, where: s.x < 38 ? 'isla' : 'final' })),
+    seeds: P.ent.seeds.map(s => ({ x: s.x, y: s.y, taken: false, where: roomOf(s.x) === 2 ? 'isla' : 'final' })),
     nests: P.ent.nests.map(n => ({ x: n.x, y: n.y, full: true })),
     hearts: P.ent.hearts.map(h => ({ x: h.x, y: h.y })),
     scrolls: P.L.scrolls.map(q => ({ x: q.x + 0.5, y: q.y + 0.5, k: q.k })), hinted: {},
@@ -178,7 +173,8 @@ function newGame(levelIdx, solo) {
     total: P.ent.seeds.length + P.ent.nests.length + P.ent.enemies.filter(e => e.k === 'boss').length,
     collected: 0,
     open: {}, latched: {}, cageShut: false,
-    stage: -1, stageT: 0, clue: 0, check: 0,
+    stage: -1, stageT: 0, clue: 0,
+    room: 0, far: 0, entry: null, cross: null, // pantalla actual, la más lejana, dónde aparecieron y si van cruzando una puerta
     stats: { naps: 0, mush: 0, diaper: 0 },
     resetT: 0, won: false,
     memo: P.L.memo ? newMemo(P.L.memo, !!solo) : null,
@@ -198,7 +194,7 @@ function tileSolid(st, tx, ty, who) {
   if (tx < 0 || ty < 0 || tx >= st.W || ty >= st.H) return true;
   const c = st.tiles[ty][tx];
   if (c === '#' || c === 'N') return true;
-  if (who === 'e' && st.L.calm && tx >= st.L.calm) return true;
+  if ((who === 'e' || who === 'bait') && isDoor(tx)) return true; // los bichos no cambian de pantalla
   // la jaula solo se pisa persiguiendo un alfajor que cayó adentro
   // con ardillas adentro solo pasan los alfajores (caben entre los barrotes) y, si la puerta se levanta, otra ardilla
   if (c === 'u' && (who === 'e' || (who === 'bait' && st.cageShut) || (who !== 'bait' && who !== 'snack' && st.enemies.some(e => e.caught)))) return true;
@@ -480,7 +476,7 @@ function once(st, key, m) { if (!st.hinted[key]) { st.hinted[key] = 1; ev(st, { 
 function attackHints(st) {
   st.players.forEach((p, i) => {
     if (p.down || st.hinted['atk' + i] || (st.solo && st.active !== i)) return;
-    if (!st.enemies.some(e => e.alive && e.k === 'spike' && Math.hypot(e.x - p.x, e.y - p.y) < 5)) return;
+    if (!st.enemies.some(e => e.alive && e.k === 'spike' && roomOf(e.x) === st.room && Math.hypot(e.x - p.x, e.y - p.y) < 5)) return;
     st.hinted['atk' + i] = 1;
     ev(st, { k: 'toast', m: i === 0 ? '🎨 Lanza pintura desde lejos: deja pegados a los bichos' : '🥄 Pega fuerte, pero de cerca. Mejor si están pegados en pintura', to: i });
   });
@@ -575,7 +571,7 @@ function gust(st) {
 
 function updateMemo(st, dt) {
   const m = st.memo;
-  if (!m || m.done) return;
+  if (!m || m.done || st.room !== roomOf(st.L.memo.x0)) return; // si salen del claro, el reloj espera
   if (st.players.some(p => inMemo(st, p))) once(st, 'memo', st.solo ? '¡Un memorice! Da vuelta dos hojas y busca las parejas' : '¡Un memorice! Cada una da vuelta una hoja. ¡Busquen las parejas!');
   if (m.wind > 0) { m.wind = Math.max(0, m.wind - dt); return; }
   if (m.close > 0 && (m.close -= dt) <= 0) { m.close = 0; m.up = []; ev(st, { k: 'tapa' }); }
@@ -646,7 +642,7 @@ function updateMagic(st, dt) {
 // Rincones que pierden el color y pistas de la historia. No cambian ningún acertijo.
 const GRAY_SPEED = 0.45, GRAY_NEAR = 6;
 function updateStory(st, dt) {
-  const near = (q, d) => st.players.some(p => !p.down && Math.hypot(p.x - q.x, p.y - q.y) < d);
+  const near = (q, d) => roomOf(q.x) === st.room && st.players.some(p => !p.down && Math.hypot(p.x - q.x, p.y - q.y) < d);
   for (const q of st.grays) {
     if (!q.on && near(q, GRAY_NEAR)) { q.on = true; ev(st, { k: 'fade', x: q.x, y: q.y }); }
     if (q.on && q.r < q.max) q.r = Math.min(q.max, q.r + GRAY_SPEED * dt);
@@ -710,9 +706,9 @@ function finishDraw(st, strokes) {
   ev(st, { k: 'bridge', cells, dir, strokes });
 }
 
-// Se durmieron las dos: vuelven a la última zona y conservan todo lo logrado.
+// Se durmieron las dos: vuelven a la puerta por la que entraron a esta pantalla y conservan todo lo logrado.
 function respawn(st) {
-  const spots = st.L.checkpoints[st.check].spots;
+  const spots = st.entry || parseLevel(st.lv).ent.spawns.map(q => [q.x, q.y]);
   st.players.forEach((p, i) => {
     p.x = spots[i][0]; p.y = spots[i][1];
     p.hp = 3; p.down = false; p.revive = 0; p.inv = 3; p.kx = p.ky = 0; p.push = null;
@@ -721,13 +717,13 @@ function respawn(st) {
 }
 
 function currentStage(st) {
-  const xs = st.players.map(p => p.x), far = Math.max(...xs), near = Math.min(...xs);
+  const xs = st.players.map(p => p.x);
   if (!st.latched.A) return 0;
-  if (far < 19) return 1;
-  if (!st.latched.B) return 2;
+  if (!st.latched.B) return Math.max(...xs) < 25 ? 1 : 2; // antes o después de cruzar el río
   if (st.enemies.some(e => e.k === 'shell' && e.alive)) return 3;
-  if (!st.latched.D) return far < 38 ? 4 : 5;
-  if (near < 38 && st.stage <= 6) return 6;
+  if (st.far < 3) return 4;
+  if (!st.latched.D) return 5;
+  if (st.far < 4 && st.stage <= 6 && Math.min(...xs) < 53) return 6;
   return st.collected < st.total ? 7 : st.memo && !st.memo.done ? 8 : 9;
 }
 
@@ -736,7 +732,7 @@ function missingClue(st) {
   const s = st.seeds.find(q => !q.taken);
   if (!s) return '';
   if (s.where === 'nido') return 'El sticker que cayó del nido sigue al comienzo';
-  return s.where === 'isla' ? 'Hay un sticker en la islita. ¿Y si dibujan otro puente?' : 'Hay un sticker brillando arriba, antes del claro de las hojas';
+  return s.where === 'isla' ? 'Hay un sticker en la islita. ¿Y si dibujan otro puente?' : 'Hay un sticker brillando arriba, donde estaba la flor gigante';
 }
 
 const MEMO_SOLO = ['Da vuelta dos hojas. Si son iguales, se quedan', 'Recuerda dónde está cada figura. ¡Antes de que llegue el viento!'];
@@ -975,6 +971,7 @@ function updateCage(st) {
 
 function updateEnemies(st, dt) {
   for (const e of st.enemies) {
+    if (roomOf(e.x) !== st.room) continue; // en las otras pantallas todo espera
     if (e.caught) { // corre al fondo de la jaula y se queda ahí
       const k = Math.min(1, dt * 7); e.x += (e.cx - e.x) * k; e.y += (e.cy - e.y) * k; continue;
     }
@@ -1051,9 +1048,50 @@ function updateEnemies(st, dt) {
   }
 }
 
+// ---------- puertas ----------
+// Si una cruza, aparecen las dos en la pantalla siguiente, aunque la otra esté lejos o dormida.
+function tryDoor(st, dt) {
+  if (st.doorWait > 0) st.doorWait -= dt;
+  for (const p of st.players) {
+    const tx = Math.floor(p.x), c = tx - st.room * ROOM.step, dir = c === 0 ? -1 : c === ROOM.w - 1 ? 1 : 0;
+    if (!dir || p.down || !p.moving || p.fx * dir <= 0) continue;
+    const to = st.room + dir;
+    if (to < 0 || to * ROOM.step >= st.W) continue;
+    if (st.players.some(q => q.drawing)) {
+      if (!(st.doorWait > 0)) { st.doorWait = 3; ev(st, { k: 'toast', m: 'Esperen: Angela está dibujando', d: 0.4 }); }
+      return;
+    }
+    const g = st.tiles[Math.floor(p.y)][tx];
+    if (GATES.includes(g)) st.latched[g] = true; // una puerta ya cruzada queda abierta
+    st.cross = { to, dir, t: CROSS, y: Math.floor(p.y) + 0.5, p: st.players.indexOf(p) };
+    ev(st, { k: 'puerta' });
+    return;
+  }
+}
+
+function crossing(st, inputs, dt) {
+  st.players.forEach((p, i) => { // lo que se toque mientras tanto no cuenta
+    const inp = inputs[i] || {};
+    p.moving = false; p.lastA = inp.a || 0; p.lastB = inp.b || 0; p.lastF = inp.f || 0; p.lastS = inp.s || 0;
+  });
+  const c = st.cross;
+  if ((c.t -= dt) > 0) return;
+  const x = c.to * ROOM.step + (c.dir > 0 ? 1.55 : ROOM.w - 1.55), rows = [];
+  for (let y = 0; y < st.H; y++) if (st.tiles[y][c.to * ROOM.step + (c.dir > 0 ? 0 : ROOM.w - 1)] !== '#') rows.push(y + 0.5);
+  const other = rows.find(y => y !== c.y);
+  st.entry = [0, 1].map(i => [x, i === c.p ? c.y : other]);
+  st.players.forEach((p, i) => {
+    [p.x, p.y] = st.entry[i];
+    p.fx = c.dir; p.fy = 0; p.kx = p.ky = 0; p.push = null; p.inv = Math.max(p.inv, 1.5);
+  });
+  st.room = c.to; st.far = Math.max(st.far, c.to); st.cross = null;
+  st.strokes = []; st.diapers = [];
+}
+
 function update(st, inputs, dt) {
   if (st.won) return;
   st.time += dt;
+  if (st.cross) { crossing(st, inputs, dt); return; }
   for (let i = 0; i < 2; i++) updatePlayer(st, i, inputs[i] || {}, dt);
   for (const b of st.blocks) {
     if (b.ax) b.ax -= Math.sign(b.ax) * Math.min(Math.abs(b.ax), dt * 6);
@@ -1093,8 +1131,7 @@ function update(st, inputs, dt) {
       }
     }
   }
-  const near = Math.min(...st.players.map(p => p.x));
-  st.L.checkpoints.forEach((c, i) => { if (i > st.check && near >= c.x) st.check = i; });
+  tryDoor(st, dt);
   updateClues(st, dt);
   if (st.portal && st.collected >= st.total) {
     const inP = p => !p.down && Math.hypot(p.x - st.portal.x - 0.5, p.y - st.portal.y - 0.5) < 0.8;
@@ -1112,7 +1149,7 @@ function snapshot(st) {
   const br = []; // puentes dibujados
   for (let y = 0; y < st.H; y++) for (let x = 0; x < st.W; x++) if (st.tiles[y][x] === '=') br.push(x + y * st.W);
   return {
-    lv: st.lv, tm: r(st.time), so: st.solo ? 1 : 0, ac: st.active, fr: st.fran,
+    lv: st.lv, rm: st.room, cz: st.cross ? 1 : 0, tm: r(st.time), so: st.solo ? 1 : 0, ac: st.active, fr: st.fran,
     p: st.players.map((p, i) => ({
       x: r(p.x), y: r(p.y), fx: p.fx, fy: p.fy, hp: p.hp, d: p.down ? 1 : 0, c: p.carry >= 0 ? 1 : 0,
       iv: p.inv > 0 ? 1 : 0, rv: r(p.revive), n: p.name, m: p.moving ? 1 : 0, ps: p.push ? 1 : 0,
@@ -1140,6 +1177,6 @@ function snapshot(st) {
   };
 }
 
-const Sim = { MEMO, LEVELS, PLATES, GATES, CHARS, parseLevel, newGame, update, snapshot, finishDraw, respawn, walk, aimStroke, strokeEnds, STROKE };
+const Sim = { MEMO, ROOM, roomOf, LEVELS, PLATES, GATES, CHARS, parseLevel, newGame, update, snapshot, finishDraw, respawn, walk, aimStroke, strokeEnds, STROKE };
 if (typeof module !== 'undefined') module.exports = Sim; else globalThis.Sim = Sim;
 })();

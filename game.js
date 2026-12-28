@@ -10,8 +10,17 @@ function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, Calidad.max);
   VW = window.innerWidth; VH = window.innerHeight;
   cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR);
-  const t = Math.max(28, Math.min(VH / 8.5, VW / 13));
-  if (t !== T) { T = t; staticFor = -1; }
+  layout();
+}
+// Cada pantalla del juego cabe entera, a la izquierda de los botones: nada queda escondido ni tapado.
+// Arriba se recorta un poco la fila de árboles (ahí van los stickers) y abajo queda lugar para los avisos.
+const CROP = { top: 0.1, bottom: 0.2 };
+let view = { x: 0, y: 0 }; // esquina de la pantalla del juego, en píxeles
+function layout() {
+  const R = Sim.ROOM, b = $('bB').getBoundingClientRect(), mR = b.width ? VW - b.left + 4 : 212, mL = 8;
+  const w = VW - mL - mR, rows = R.h - CROP.top - CROP.bottom, t = Math.max(16, Math.min(VH / rows, w / R.w));
+  view = { x: Math.round(mL + (w - t * R.w) / 2), y: Math.round((VH - t * rows) / 2 - CROP.top * t) };
+  T = t; staticFor = '';
 }
 window.addEventListener('resize', resize);
 
@@ -88,6 +97,7 @@ const SFX = {
   seed: () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.3, 'sine', 0.2, i * 0.07)),
   heart: () => [660, 990].forEach((f, i) => tone(f, 0.15, 'sine', 0.2, i * 0.08)),
   gate: () => { [392, 523, 659].forEach((f, i) => tone(f, 0.5, 'sine', 0.15, i * 0.05)); noise(0.4, 0.15, 400); },
+  puerta: () => { noise(0.25, 0.15, 900); [392, 523].forEach((f, i) => tone(f, 0.18, 'sine', 0.12, i * 0.09)); },
   gateclose: () => tone(200, 0.2, 'triangle', 0.12, 0, 0.7),
   push: () => noise(0.2, 0.25, 180),
   splash: () => noise(0.3, 0.3, 2000),
@@ -189,6 +199,7 @@ function handleEvent(e) {
   if (JOKES[e.k] && !joked[e.k]) { joked[e.k] = 1; say(pick(JOKES[e.k]), 3.2, 2); }
   switch (e.k) {
     case 'poof': fxPoof(e); break;
+    case 'puerta': cruce = { t: 0, out: false }; break;
     case 'stroke': case 'swing': fx.arms[e.p] = { t: 0, dx: e.dx, dy: e.dy }; break;
     case 'splat': fxSplat(e); break;
     case 'toc': fxToc(e); break;
@@ -308,7 +319,6 @@ function swapChar() {
 let lastBtnKey = '';
 function updateButtons() {
   if (!S) return;
-  $('bMenu').classList.toggle('alto', memoOn()); // abajo taparía una hoja
   const myP = S.p[me];
   const key = me + ':' + S.fr + ':' + (myP ? (myP.cb > 0) + ':' + (myP.cf > 0) + ':' + myP.nm + ':' + myP.li + ':' + (myP.ka > 0) + ':' + myP.pg.length : '');
   if (key === lastBtnKey) return;
@@ -360,7 +370,7 @@ function startPlaying() {
   $('controls').classList.add('on');
   $('bSwap').style.display = mode === 'solo' ? 'flex' : 'none';
   document.body.classList.add('playing');
-  camX = null; lastBtnKey = ''; joked = {}; drawings = []; fxReset(); closeDraw();
+  layout(); cruce = null; lastRoom = -1; lastBtnKey = ''; joked = {}; drawings = []; fxReset(); closeDraw();
 }
 function stopPlaying() {
   running = false; closeDraw(); $('controls').classList.remove('on'); document.body.classList.remove('playing');
@@ -847,37 +857,38 @@ bindBtn($('btnDrawBack'), () => { if (drawOpen()) sendDrawing(null); });
 
 // ---------- dibujo ----------
 function hash(x, y) { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
-const EDGE = 6;
-let level = null, staticFor = -1;
-// El fondo fijo va en trozos: entero es más grande que lo que muchos teléfonos y tabletas pueden dibujar rápido.
-const TROZO = 1024;
-let trozos = [], trozosX = 0; // trozosX: dónde empieza el primero, en píxeles
+let level = null, staticFor = '', piso = null;
+const FM = 10; // píxeles de más a cada lado del fondo, para cuando la pantalla tiembla
 
-function buildStatic(lv) {
-  level = Sim.parseLevel(lv);
-  // el bosque sigue más allá del mapa, para que la cámara pueda correrse y nada quede bajo los botones
-  trozosX = -Math.ceil(EDGE * T);
-  trozos = [];
-  for (let x = trozosX; x < (level.W + EDGE) * T; x += TROZO) {
-    const c = document.createElement('canvas');
-    c.width = TROZO + 1; c.height = Math.ceil((level.H + 2 * EDGE) * T); // 1 px de más, para que no se vea la unión
-    const g = c.getContext('2d');
-    g.translate(-x, -trozosX);
-    paintStatic(g, Math.floor(x / T) - 1, Math.ceil((x + TROZO) / T) + 1);
-    trozos.push(c);
-  }
-  staticFor = lv;
+// Fondo fijo de una pantalla: ocupa justo lo que se ve. Fuera de ella solo hay bosque.
+function buildStatic(lv, rm) {
+  if (!level || level.lv !== lv) { level = Sim.parseLevel(lv); level.lv = lv; }
+  piso = document.createElement('canvas');
+  piso.width = Math.round((VW + 2 * FM) * DPR); piso.height = Math.round((VH + 2 * FM) * DPR);
+  const g = piso.getContext('2d');
+  g.scale(DPR, DPR); g.translate(FM + Math.round(view.x - rm * Sim.ROOM.step * T), FM + view.y);
+  paintStatic(g, rm);
+  staticFor = lv + ':' + rm;
 }
-function paintStatic(g, x0, x1) { // solo las columnas x0 a x1
-  const { W, H, tiles } = level;
+const OUT = 2; // casillas de sendero que se ven más allá de una puerta
+function paintStatic(g, rm) {
+  const { W, H, tiles } = level, R = Sim.ROOM, rx = rm * R.step, first = rx, last = rx + R.w - 1;
+  const at = (x, y) => { // lo de afuera es bosque, salvo el sendero que sale por cada puerta
+    if (y < 0 || y >= H) return '#';
+    if (x >= first && x <= last) return tiles[y][x];
+    const e = x < first ? first : last;
+    return Math.abs(x - e) <= OUT && tiles[y][e] !== '#' ? '.' : '#';
+  };
+  const a0 = Math.floor(rx - (view.x + FM) / T) - 1, a1 = Math.ceil(rx + (VW - view.x + FM) / T) + 1;
+  const b0 = Math.floor(-(view.y + FM) / T) - 1, b1 = Math.ceil((VH - view.y + FM) / T) + 1;
   // pasto parejo, con manchas suaves
-  g.fillStyle = '#64aa4e'; g.fillRect(0, 0, W * T, H * T);
-  for (let k = 0; k < W * H / 3; k++) {
+  g.fillStyle = '#64aa4e'; g.fillRect((rx - OUT) * T, 0, (R.w + 2 * OUT) * T, H * T);
+  for (let k = 0; k < R.w * H / 3; k++) {
     g.fillStyle = k % 2 ? 'rgba(78,150,62,.22)' : 'rgba(150,205,100,.16)';
-    g.beginPath(); g.ellipse(hash(k, 3) * W * T, hash(k, 8) * H * T, T * (0.6 + hash(k, 5)), T * (0.4 + hash(k, 6) * 0.6), 0, 0, 7); g.fill();
+    g.beginPath(); g.ellipse((rx + hash(k + rm * 71, 3) * R.w) * T, hash(k + rm * 71, 8) * H * T, T * (0.6 + hash(k, 5)), T * (0.4 + hash(k, 6) * 0.6), 0, 0, 7); g.fill();
   }
-  for (let y = 0; y < H; y++) for (let x = Math.max(0, x0); x < Math.min(W, x1); x++) {
-    const t = tiles[y][x], px = x * T, py = y * T;
+  for (let y = 0; y < H; y++) for (let x = first - OUT; x <= last + OUT; x++) {
+    const t = at(x, y), px = x * T, py = y * T;
     if (t === '#' || t === 'N') continue;
     // matitas de pasto
     for (let k = 0; k < 3; k++) {
@@ -897,9 +908,9 @@ function paintStatic(g, x0, x1) { // solo las columnas x0 a x1
     }
   }
   // árboles (de arriba hacia abajo para que se superpongan bien)
-  for (let y = -EDGE; y < H + EDGE; y++) for (let x = Math.max(-EDGE, x0); x < Math.min(W + EDGE, x1); x++) {
-    const t = tiles[y] && tiles[y][x];
-    if (t !== undefined && t !== '#' && t !== 'N') continue;
+  for (let y = b0; y < b1; y++) for (let x = a0; x < a1; x++) {
+    const t = at(x, y);
+    if (t !== '#' && t !== 'N') continue;
     const px = x * T, py = y * T;
     g.fillStyle = '#123a38'; g.fillRect(px, py, T + 1, T + 1);
     const r = hash(x, y);
@@ -912,10 +923,42 @@ function paintStatic(g, x0, x1) { // solo las columnas x0 a x1
     g.fillStyle = 'rgba(150,240,200,.22)'; g.beginPath(); g.arc(px + T * 0.4, py + T * 0.3, T * 0.22, 0, 7); g.fill();
     if (r < 0.12) { g.fillStyle = '#ff7a7a'; g.beginPath(); g.arc(px + T * 0.6, py + T * 0.45, T * 0.06, 0, 7); g.fill(); }
   }
-  dibujarRastros(g, level.L);
+  g.save(); roomClip(g, rm); dibujarRastros(g, level.L); g.restore();
+  // lo que no es de esta pantalla queda en penumbra, para que se note dónde termina
+  const L = first * T, Rr = (last + 1) * T, far = VW + VH;
+  for (const [x, d] of [[L, -1], [Rr, 1]]) {
+    const q = g.createLinearGradient(x, 0, x + d * OUT * T, 0); q.addColorStop(0, 'rgba(8,20,28,0)'); q.addColorStop(1, 'rgba(8,20,28,.62)');
+    g.fillStyle = q; g.fillRect(d < 0 ? x - far : x, -far, far, far * 3);
+  }
+}
+function roomClip(g, rm) { // media casilla más allá de los bordes: no alcanza a verse la pantalla de al lado
+  const R = Sim.ROOM; g.beginPath(); g.rect((rm * R.step - 0.5) * T, -4 * T, (R.w + 1) * T, (R.h + 8) * T); g.clip();
 }
 
-let camX = null, camY = 0;
+let camX = 0, camY = 0; // esquina del teléfono, en píxeles del mundo; solo cambia al pasar por una puerta
+let cruce = null, lastRoom = -1; // { t, out }: se oscurece al cruzar una puerta y se aclara al otro lado
+const FADE = 0.26;
+function drawCruce(dt) {
+  if (S.rm !== lastRoom) { cruce = { t: 0, out: true }; lastRoom = S.rm; }
+  if (!cruce) return;
+  cruce.t += dt;
+  const k = Math.min(1, cruce.t / FADE);
+  if (cruce.out ? k >= 1 : cruce.t > 1.5) { cruce = null; return; }
+  ctx.fillStyle = 'rgba(8,18,14,' + (cruce.out ? 1 - k : k) + ')'; ctx.fillRect(0, 0, VW, VH);
+}
+// flechas en las puertas abiertas
+function drawExits() {
+  const R = Sim.ROOM, { tiles, H } = level;
+  for (const [c, d] of [[0, -1], [R.w - 1, 1]]) {
+    const x = S.rm * R.step + c, ys = [];
+    for (let y = 0; y < H; y++) if (tiles[y][x] !== '#' && (!Sim.GATES.includes(tiles[y][x]) || S.g.includes(tiles[y][x]))) ys.push(y);
+    if (!ys.length) continue;
+    ctx.save(); ctx.translate((x + 0.5 + d * (0.12 + 0.12 * Math.sin(time * 4))) * T, (ys[0] + ys.length / 2) * T); ctx.scale(d, 1);
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [w, col] of [[0.24, 'rgba(60,35,10,.55)'], [0.13, '#fff0b0']]) { ctx.strokeStyle = col; ctx.lineWidth = T * w; ctx.beginPath(); ctx.moveTo(-T * 0.14, -T * 0.3); ctx.lineTo(T * 0.16, 0); ctx.lineTo(-T * 0.14, T * 0.3); ctx.stroke(); }
+    ctx.restore();
+  }
+}
 const disp = {};
 function sm(key, x, y, k) {
   let d = disp[key];
@@ -929,30 +972,23 @@ function render(dt) {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.fillStyle = '#0d1a13'; ctx.fillRect(0, 0, VW, VH);
   if (!S) { ctx.fillStyle = '#fff8e7'; ctx.font = '20px sans-serif'; ctx.textAlign = 'center'; if (running) ctx.fillText('Cargando…', VW / 2, VH / 2); return; }
-  if (staticFor !== S.lv) buildStatic(S.lv);
-  const { W, H, tiles } = level;
+  if (staticFor !== S.lv + ':' + S.rm) buildStatic(S.lv, S.rm);
+  const { W, H, tiles } = level, here = o => Sim.roomOf(o.x) === S.rm;
   if (mode === 'guest') Fluido.cuadro(dt);
   const k = 1; // en el teléfono que se une, las posiciones ya vienen suavizadas (fluido.js)
   const P = S.p.map((p, i) => Object.assign({}, p, sm('p' + i, p.x, p.y, k)));
-  const myP = P[me];
-  // cámara
-  const [tx, ty] = memoCam() || [myP.x * T - VW / 2, myP.y * T - VH / 2];
-  if (camX === null) { camX = tx; camY = ty; }
-  camX += (tx - camX) * Math.min(1, dt * 6); camY += (ty - camY) * Math.min(1, dt * 6);
-  // margen: corazones y avisos arriba, botones a la derecha y pausa abajo
-  const mR = Math.min(230, T * (EDGE - 0.5)), mT = Math.min(100, T * 3), mB = 60;
-  camX = Math.max(Math.min(camX, W * T - VW + mR), 0); camY = Math.max(Math.min(camY, H * T - VH + mB), -mT);
+  const rx = S.rm * Sim.ROOM.step;
+  camX = rx * T - view.x; camY = -view.y;
   let sx = 0, sy = 0;
   if (shake > 0) { shake -= dt; const m = CALM ? 0 : Math.min(7, 38 * shake); sx = Math.sin(time * 95) * m; sy = Math.cos(time * 83) * m; }
+  ctx.drawImage(piso, Math.round(sx) - FM, Math.round(sy) - FM, VW + 2 * FM, VH + 2 * FM);
   ctx.save();
   ctx.translate(Math.round(-camX + sx), Math.round(-camY + sy));
-  trozos.forEach((c, i) => { const x = trozosX + i * TROZO; if (x < camX + VW + 10 && x + TROZO > camX - 10) ctx.drawImage(c, x, trozosX); });
+  ctx.save(); roomClip(ctx, S.rm);
 
-  const x0 = Math.max(0, Math.floor(camX / T) - 1), x1 = Math.min(W, Math.ceil((camX + VW) / T) + 1);
-  const y0 = Math.max(0, Math.floor(camY / T) - 1), y1 = Math.min(H, Math.ceil((camY + VH) / T) + 1);
   // agua, puentes, placas, zarzas, jaula, huellas
   const brSet = new Set(S.br || []);
-  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+  for (let y = 0; y < H; y++) for (let x = rx; x < rx + Sim.ROOM.w; x++) {
     const t = tiles[y][x], px = x * T, py = y * T;
     if (t === '~') { if (brSet.has(x + y * W) && !bridgePainting(x, y)) drawBridge(px, py, x, y); else drawWater(px, py, x, y); }
     else if (t === 'u') drawCageFloor(px, py, x, y);
@@ -962,6 +998,7 @@ function render(dt) {
     else if (t === 'N') drawNest(px, py, (S.ne || []).some(n => n.x === x && n.y === y));
   }
   dibujarGrises(dt);
+  drawExits();
   fxFloor(dt);
   const cage = cageBox();
   if (cage) drawCageBack(cage);
@@ -980,11 +1017,11 @@ function render(dt) {
   for (const b of (S.ba || [])) { const d = sm('b' + b.i, b.x, b.y, b.f ? k : 1); list.push({ y: d.y, f: () => drawAlfajor(d.x * T, d.y * T - (b.f ? T * 0.3 : 0), b.b, T * 0.18) }); }
   for (const dp of (S.di || [])) { const d = sm('d' + dp.i, dp.x, dp.y, k); list.push({ y: d.y + 5, f: () => drawDiaper(d.x * T, d.y * T) }); }
   for (const q of S.tr || []) { const d = sm('t' + q.i, q.x, q.y, k); list.push({ y: d.y + 0.3, f: () => drawStroke(d.x, d.y - 0.2, q) }); }
-  for (const it of S.it) if (it.s !== 1) {
+  for (const it of S.it) if (it.s !== 1 && here(it)) {
     const d = sm('i' + it.i, it.x, it.y, it.s === 2 ? k : 1);
     list.push({ y: d.y, f: () => it.s === 2 ? fxFlyingMush(d.x, d.y - 0.4) : drawMush(d.x * T, d.y * T, false) });
   }
-  for (const e of S.en) {
+  for (const e of S.en) if (here(e)) {
     const d = sm('e' + e.i, e.x, e.y, k);
     list.push({ y: d.y, f: () => e.k === 1 ? drawBoss(d.x * T, d.y * T, e) : e.k === 2 ? drawSquirrel(d.x * T, d.y * T, e) : e.k === 3 ? drawShell(d.x * T, d.y * T, e) : drawSpike(d.x * T, d.y * T, e) });
   }
@@ -1006,10 +1043,11 @@ function render(dt) {
   ctx.globalAlpha = 1;
   drawGust();
   fxWorld(dt);
-  ctx.restore();
+  ctx.restore(); ctx.restore();
 
   fxLight(P, sx, sy);
   fxSparks(dt, sx, sy);
+  drawCruce(dt);
   drawHUD(P, dt);
   drawJoystick();
 }
@@ -1484,8 +1522,10 @@ function stunStars(cx, cy) {
   for (let k = 0; k < 3; k++) { const a = time * 5 + k * 2.1; star(cx + Math.cos(a) * T * 0.18, cy + Math.sin(a) * T * 0.06, T * 0.06, T * 0.025); }
 }
 const flies = [];
-for (let i = 0; i < 40; i++) flies.push({ x: Math.random() * 46, y: Math.random() * 12, p: Math.random() * 10 });
-const hudSize = () => Math.max(12, Math.min(20, T * 0.38));
+for (let i = 0; i < 40; i++) flies.push({ x: 1 + Math.random() * 13, y: 1 + Math.random() * 9, p: Math.random() * 10 });
+const roomMid = () => view.x + Sim.ROOM.w * T / 2;
+const stickerX = (n, s) => roomMid() + (n - (S.tot - 1) / 2) * s * 2.2, stickerY = s => Math.max(s * 0.95, view.y + T * 0.55);
+const hudSize = () => Math.max(12, Math.min(20, T * 0.42));
 function drawHUD(P, dt) {
   const s = hudSize();
   const top = 10 + (window.visualViewport ? 0 : 0);
@@ -1504,10 +1544,10 @@ function drawHUD(P, dt) {
     // los pergaminos que lleva cada una
     p.pg.forEach((k, n) => { const d = 16 + s * (0.9 + n * 2.2); ctx.save(); ctx.translate(right ? VW - d : d, top + s * 4.3); scrollArt(s * 0.95); ctx.restore(); });
   });
-  // stickers del nivel
-  const shown = fxShown();
-  for (let k = 0; k < S.tot; k++) {
-    const x = VW / 2 + (k - (S.tot - 1) / 2) * s * 2.2, y = top + s * 1.1;
+  // stickers del nivel, sobre los árboles de arriba; en el memorice va ahí el reloj
+  const shown = fxShown(), clock = drawMemoClock(s);
+  for (let k = 0; k < S.tot && !clock; k++) {
+    const x = stickerX(k, s), y = stickerY(s);
     ctx.save(); ctx.translate(x, y);
     if (k < shown) {
       ctx.fillStyle = '#fff'; roundRect(-s * 0.7, -s * 0.7, s * 1.4, s * 1.4, s * 0.25); ctx.fill();
@@ -1515,8 +1555,7 @@ function drawHUD(P, dt) {
     } else { ctx.strokeStyle = 'rgba(255,240,180,.55)'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); roundRect(-s * 0.6, -s * 0.6, s * 1.2, s * 1.2, s * 0.2); ctx.stroke(); ctx.setLineDash([]); }
     ctx.restore();
   }
-  fxHud(dt, s, top);
-  const low = drawMemoClock(s, top);
+  fxHud(dt, s);
   // avisos
   if (toasts.length) {
     const t = toasts[0];
@@ -1528,9 +1567,10 @@ function drawHUD(P, dt) {
       ctx.globalAlpha = Math.max(0, Math.min(1, a));
       ctx.font = 'bold ' + Math.round(s * 1.05) + 'px sans-serif'; ctx.textAlign = 'center';
       const msg = t.loro ? '🦜 ' + t.m : t.m;
-      const w = Math.min(VW - 40, ctx.measureText(msg).width + 36), y = top + s * 3.6 + low;
-      ctx.fillStyle = t.loro ? 'rgba(255,250,240,.95)' : 'rgba(20,35,25,.8)'; roundRect(VW / 2 - w / 2, y - s * 1.1, w, s * 1.7, s * 0.6); ctx.fill();
-      ctx.fillStyle = t.loro ? '#3a2566' : '#fff3c4'; ctx.fillText(msg, VW / 2, y + s * 0.15, VW - 60);
+      // sobre los árboles de abajo, para no tapar nada
+      const mid = roomMid(), max = Math.max(Sim.ROOM.w * T, 2 * Math.min(mid, VW - 212 - mid) - 8), w = Math.min(max, ctx.measureText(msg).width + 30), y = Math.min(VH - s * 0.7, view.y + (Sim.ROOM.h - 0.45) * T);
+      ctx.fillStyle = t.loro ? 'rgba(255,250,240,.95)' : 'rgba(20,35,25,.8)'; roundRect(mid - w / 2, y - s * 1.1, w, s * 1.7, s * 0.6); ctx.fill();
+      ctx.fillStyle = t.loro ? '#3a2566' : '#fff3c4'; ctx.fillText(msg, mid, y + s * 0.15, max - 24);
       ctx.globalAlpha = 1;
     }
   }
