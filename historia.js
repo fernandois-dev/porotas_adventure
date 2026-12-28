@@ -253,8 +253,8 @@ function dibujarGrises(dt) {
     const q = level.L.grays[i], R = r * 1.15 * T, x = q.x * T, y = q.y * T;
     if (x + R < camX || x - R > camX + VW || y + R < camY || y - R > camY + VH) return;
     ctx.save();
-    ctx.globalCompositeOperation = 'saturation'; ctx.drawImage(mancha(i), x - R, y - R, R * 2, R * 2);
-    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 0.3; ctx.drawImage(mancha(i), x - R, y - R, R * 2, R * 2);
+    if (!fx.lite) { ctx.globalCompositeOperation = 'saturation'; ctx.drawImage(mancha(i), x - R, y - R, R * 2, R * 2); } // esta mezcla es cara en teléfonos lentos
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = fx.lite ? 0.7 : 0.3; ctx.drawImage(mancha(i), x - R, y - R, R * 2, R * 2);
     ctx.restore();
     // los colores se van volando mientras crece
     if (r < q.max - 0.05 && Math.random() < dt * 22) { const a = Math.random() * TAU; fxBit(q.x + Math.cos(a) * r * 0.8, q.y + Math.sin(a) * r * 0.8, { vx: 0.8, vy: -2.6, g: -3, c: pickOf(RAINBOW), r: 0.13, d: 1.3 }); }
