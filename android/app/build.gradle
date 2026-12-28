@@ -1,0 +1,60 @@
+plugins { id 'com.android.application' }
+
+// La firma vive fuera del repositorio: gradle -Pfirma=/ruta/firma.properties assembleRelease
+def firma = new Properties()
+if (project.hasProperty('firma')) file(project.property('firma')).withInputStream { firma.load(it) }
+
+// El juego es el mismo de la página: se copia desde la raíz del repositorio y se le agrega directo.js.
+def web = layout.buildDirectory.dir('web')
+def copiarWeb = tasks.register('copiarWeb', Sync) {
+    into web
+    into('www') {
+        from(rootDir.parentFile) {
+            include '*.js', '*.woff2', 'index.html', 'icon-192.png', 'manifest.json', 'FREDOKA-LICENSE.txt'
+            exclude 'sw.js'
+            filesMatching('index.html') {
+                filter { it.replace('</body>', '<script src="directo.js"></script></body>') }
+            }
+        }
+        from 'src/main/web'
+    }
+    filteringCharset = 'UTF-8'
+}
+
+android {
+    namespace 'io.github.fernandois_dev.porota'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'io.github.fernandois_dev.porota'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0'
+    }
+    signingConfigs {
+        if (firma) release {
+            storeFile file(firma.archivo)
+            storePassword firma.clave
+            keyAlias firma.alias
+            keyPassword firma.clave
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard.pro'
+            if (firma) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir web
+}
+tasks.named('preBuild') { dependsOn copiarWeb }
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-nearby:19.3.0'
+}
